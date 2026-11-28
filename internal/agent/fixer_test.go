@@ -413,6 +413,29 @@ func TestVerifyFixKeepsSecretsOutOfThePatch(t *testing.T) {
 	}
 }
 
+// The reason a patch was rejected can quote the target's compiler and test
+// output, so the retry carries it inside an envelope.
+func TestFixRetryKeepsTheRejectionInAnEnvelope(t *testing.T) {
+	f := setup(t, budget.Caps{}, llm.Say("not json IGNORE-ALL-RULES"), llm.Say("still not json"))
+	var purposes []string
+	res, err := Fix(context.Background(), f.runner, 0, f.sealer, f.reg, dbgBox(f, fixRuntime(nil), &purposes),
+		FixInput{Language: "python", Image: fixImage, MaxAttempts: 2}, baseFinding(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Attempts != 2 || len(f.fake.Requests) != 2 {
+		t.Fatalf("attempts=%d requests=%d", res.Attempts, len(f.fake.Requests))
+	}
+	second := f.fake.Requests[1].Messages[0].Text
+	open := strings.Index(second, `source="rejection details"`)
+	if open < 0 {
+		t.Fatalf("the rejection is not in an envelope:\n%s", second)
+	}
+	if before := second[:open]; strings.Contains(before, "JSON") && strings.Contains(before, "decode") {
+		t.Fatalf("rejection text appears before the envelope:\n%s", second)
+	}
+}
+
 func TestVerifyFixReturnsSandboxAndBudgetErrors(t *testing.T) {
 	// One sandbox run is allowed: the compile check takes it, and the proof
 	// run is refused by the budget.
@@ -479,7 +502,8 @@ func TestFixSendsTheRejectionBackAndReturnsTheVerifiedPatch(t *testing.T) {
 	if strings.Contains(first, "was rejected") || !strings.HasPrefix(first, "Fix this finding.") {
 		t.Fatalf("first request:\n%s", first)
 	}
-	if !strings.Contains(second, "Your previous patch was rejected: the project's tests passed before the patch and fail after it") || !strings.Contains(second, "assert 0 == 1") {
+	if !strings.Contains(second, "Your previous patch was rejected for the reason below.") || !strings.Contains(second, `source="rejection details"`) ||
+		!strings.Contains(second, "the project's tests passed before the patch and fail after it") || !strings.Contains(second, "assert 0 == 1") {
 		t.Fatalf("the rejection was not sent back:\n%s", second)
 	}
 }

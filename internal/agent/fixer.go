@@ -218,7 +218,9 @@ func Fix(ctx context.Context, r *Runner, parent int64, sealer *envelope.Sealer, 
 			return res, nil
 		}
 		res.Reason = fmt.Sprintf("No patch passed verification in %d attempt(s). Last problem: %s", attempt, textx.Clip(problem, 400))
-		user = "Your previous patch was rejected: " + textx.Clip(problem, 1500) +
+		// The reason can hold output of the target's own compiler and tests,
+		// which is target content, so it goes inside an envelope.
+		user = "Your previous patch was rejected for the reason below.\n" + sealer.Wrap("rejection details", textx.Clip(problem, 1500)) +
 			"\n\nWrite a different patch and reply again in the same JSON format.\n\n" + base
 	}
 	return res, nil
