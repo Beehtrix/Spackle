@@ -29,7 +29,7 @@ func runBaseline(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "spackle baseline: expected one run id, got %d.\n", len(pos))
 		return ExitUsage
 	}
-	cfg, err := g.load()
+	cfg, err := g.load(env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle baseline: %v\n", err)
 		return ExitUsage

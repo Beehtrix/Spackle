@@ -25,7 +25,7 @@ func runReport(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "spackle report: expected one run id, got %d.\n", len(pos))
 		return ExitUsage
 	}
-	cfg, err := g.load()
+	cfg, err := g.load(env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle report: %v\n", err)
 		return ExitUsage

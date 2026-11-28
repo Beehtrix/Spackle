@@ -39,7 +39,7 @@ func runDoctor(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "spackle doctor: unknown format %q: choose text or json\n", *format)
 		return ExitUsage
 	}
-	cfg, err := g.load()
+	cfg, err := g.load(env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle doctor: %v\n", err)
 		return ExitUsage

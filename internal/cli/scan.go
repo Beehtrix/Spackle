@@ -42,7 +42,7 @@ func runScan(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "spackle scan: expected one target, got %d (%q).\nScan one target per run. Quote a path that contains spaces.\n", len(pos), pos)
 		return ExitUsage
 	}
-	cfg, err := g.load()
+	cfg, err := g.load(env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle scan: %v\n", err)
 		return ExitUsage

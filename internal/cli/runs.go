@@ -58,7 +58,7 @@ func runRuns(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "spackle runs: unknown format %q: choose text or json\n", *format)
 		return ExitUsage
 	}
-	cfg, err := g.load()
+	cfg, err := g.load(env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle runs: %v\n", err)
 		return ExitUsage
@@ -211,7 +211,7 @@ func runRunsPrune(env Env, args []string) int {
 			return ExitUsage
 		}
 	}
-	cfg, err := g.load()
+	cfg, err := g.load(env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle runs prune: %v\n", err)
 		return ExitUsage
@@ -285,7 +285,7 @@ func runRunsCompare(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "spackle runs compare: unknown format %q: choose text or json\n", *format)
 		return ExitUsage
 	}
-	cfg, err := g.load()
+	cfg, err := g.load(env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle runs compare: %v\n", err)
 		return ExitUsage

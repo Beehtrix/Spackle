@@ -36,6 +36,16 @@ type globalFlags struct {
 	baseline      string
 }
 
+// warnIgnored tells the operator which settings of a spackle.toml found in
+// the working directory were not applied, and how to apply them.
+func warnIgnored(w io.Writer, path string, ignored []string) {
+	if len(ignored) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "spackle: %s was found in the working directory, which is often the code being scanned, so these settings in it were not applied: %s. Pass --config %s to use them.\n",
+		path, strings.Join(ignored, ", "), path)
+}
+
 // listFlag collects the values of a flag that may be given more than once.
 type listFlag []string
 
@@ -117,12 +127,15 @@ func (g *globalFlags) registerGroups(fs *flag.FlagSet, groups flagGroup) {
 	}
 }
 
-// load reads the config file and applies the flags on top of it.
-func (g *globalFlags) load() (config.Config, error) {
-	cfg, _, err := config.Load(g.configPath)
+// load reads the config file and applies the flags on top of it. When a
+// spackle.toml found in the working directory had settings that are not
+// taken from an untrusted file, it says so on w.
+func (g *globalFlags) load(w io.Writer) (config.Config, error) {
+	cfg, path, err := config.Load(g.configPath)
 	if err != nil {
 		return config.Config{}, err
 	}
+	warnIgnored(w, path, cfg.Ignored)
 	if g.fix && g.noFix {
 		return config.Config{}, fmt.Errorf("--fix and --no-fix were both given: choose one")
 	}

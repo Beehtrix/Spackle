@@ -59,6 +59,9 @@ type Config struct {
 	Offline bool             `toml:"offline"`
 	// StateDir is where runs and caches are stored.
 	StateDir string `toml:"state_dir"`
+	// Ignored lists the keys of an automatically found spackle.toml that
+	// were not applied because that file is not trusted (see untrust).
+	Ignored []string `toml:"-"`
 }
 
 // Model selects a provider and model.
@@ -269,11 +272,127 @@ func Load(path string) (Config, string, error) {
 	if md.IsDefined("scan", "scanners") && file.Scan.Scanners == nil {
 		file.Scan.Scanners = []string{}
 	}
+	var ignored []string
+	if !explicit {
+		ignored = untrust(&file, md)
+	}
 	cfg.merge(file)
+	cfg.Ignored = ignored
 	if err := cfg.Validate(); err != nil {
 		return Config{}, "", fmt.Errorf("config %s: %w", path, err)
 	}
 	return cfg, path, nil
+}
+
+// untrust removes from a spackle.toml that was found in the working
+// directory, not named with --config, every setting that would let the
+// directory's content act for the operator: where an API key is sent and
+// from which variable, a model behind an endpoint the file chooses, the
+// authorized scope of a live target, the sandbox images and network, a
+// pull request, where runs and reports are written, the prices the dollar
+// cap is computed from, and any budget above the built-in default. The
+// working directory is usually the repository being scanned, whose content
+// Spackle treats as untrusted. It returns the keys it removed.
+func untrust(file *Config, md toml.MetaData) []string {
+	var out []string
+	drop := func(key string) { out = append(out, key) }
+	def := Default()
+
+	cleanModel := func(where string, m Model) (Model, bool) {
+		if m.Provider == ProviderOpenAICompatible {
+			drop(where)
+			return Model{}, false
+		}
+		if m.BaseURL != "" {
+			drop(where + ".base_url")
+			m.BaseURL = ""
+		}
+		if m.APIKeyEnv != "" {
+			drop(where + ".api_key_env")
+			m.APIKeyEnv = ""
+		}
+		return m, true
+	}
+	file.Model, _ = cleanModel("model", file.Model)
+	if len(file.Stages) > 0 {
+		names := make([]string, 0, len(file.Stages))
+		for name := range file.Stages {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		kept := map[string]Model{}
+		for _, name := range names {
+			if m, ok := cleanModel("stages."+name, file.Stages[name]); ok {
+				kept[name] = m
+			}
+		}
+		file.Stages = kept
+	}
+
+	b := &file.Budget
+	above := func(key string, set, raised bool) bool {
+		if set && raised {
+			drop("budget." + key)
+			return true
+		}
+		return false
+	}
+	if above("tokens", b.Tokens != 0, b.Tokens > def.Budget.Tokens) {
+		b.Tokens = 0
+	}
+	if above("usd", b.USD != 0, b.USD > def.Budget.USD) {
+		b.USD = 0
+	}
+	if above("wall_time", b.WallTime.Duration != 0, b.WallTime.Duration > def.Budget.WallTime.Duration) {
+		b.WallTime = Duration{}
+	}
+	if above("sandbox_runs", b.SandboxRuns != 0, b.SandboxRuns > def.Budget.SandboxRuns) {
+		b.SandboxRuns = 0
+	}
+	if above("max_findings", b.MaxFindings != 0, b.MaxFindings > def.Budget.MaxFindings) {
+		b.MaxFindings = 0
+	}
+	if above("max_turns", b.MaxTurns != 0, b.MaxTurns > def.Budget.MaxTurns) {
+		b.MaxTurns = 0
+	}
+	if b.AllowUnpriced {
+		drop("budget.allow_unpriced")
+		b.AllowUnpriced = false
+	}
+	if len(file.Pricing) > 0 {
+		drop("pricing")
+		file.Pricing = nil
+	}
+	if md.IsDefined("scope") {
+		drop("scope")
+		file.Scope = Scope{}
+	}
+	sb := &file.Sandbox
+	if len(sb.Images) > 0 {
+		drop("sandbox.images")
+		sb.Images = nil
+	}
+	if sb.Network != "" && sb.Network != def.Sandbox.Network {
+		drop("sandbox.network")
+		sb.Network = ""
+	}
+	if sb.MemoryMB > def.Sandbox.MemoryMB || sb.CPUs > def.Sandbox.CPUs || sb.PIDs > def.Sandbox.PIDs || sb.Timeout.Duration > def.Sandbox.Timeout.Duration {
+		drop("sandbox limits above the default")
+		sb.MemoryMB, sb.CPUs, sb.PIDs, sb.Timeout = 0, 0, 0, Duration{}
+	}
+	if file.Fix.PR {
+		drop("fix.pr")
+		file.Fix.PR = false
+	}
+	if file.StateDir != "" {
+		drop("state_dir")
+		file.StateDir = ""
+	}
+	if file.Output.Dir != "" {
+		drop("output.dir")
+		file.Output.Dir = ""
+	}
+	return out
 }
 
 // merge overlays the values set in file onto c.

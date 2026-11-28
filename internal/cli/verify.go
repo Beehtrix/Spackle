@@ -43,7 +43,7 @@ func runVerify(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "spackle verify: unknown format %q: choose text or json\n", *format)
 		return ExitUsage
 	}
-	cfg, err := g.load()
+	cfg, err := g.load(env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle verify: %v\n", err)
 		return ExitUsage
