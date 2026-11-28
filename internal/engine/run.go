@@ -190,7 +190,14 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		} else {
 			say("Cloning %s", tgt.Display)
 		}
+		// git clone would create the directory with the user's umask. Made
+		// here first, owner-only like the rest of the state directory, it
+		// keeps the cloned source as private as the run's own files.
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
+		}
 		if err := gitx.CloneRef(ctx, tgt.Raw, root, opts.Ref); err != nil {
+			_ = os.RemoveAll(root)
 			return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
 		}
 		// The clone belongs to the run. When no run comes of it (it is

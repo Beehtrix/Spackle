@@ -329,7 +329,7 @@ wall_time = "30m"
 
 | Mode | What leaves the machine |
 | :--- | :--- |
-| No model configured | Nothing from Spackle. Installed scanners may fetch their own vulnerability databases. |
+| No model configured | Nothing from Spackle beyond the target you name: a git URL is cloned, and a running target receives the scope-bound requests of the scan. Installed scanners may fetch their own vulnerability databases. |
 | Hosted provider | Prompts, plus redacted excerpts of the files the model asks to read, go to the provider you chose. Secret values are replaced before sending. |
 | Local model | Requests go to localhost only. |
 | `--offline` | Any non-loopback connection by Spackle is refused, and a remote provider is rejected before the run starts. |

@@ -557,7 +557,7 @@ jobs:
           <tr><th scope="col">Mode</th><th scope="col">What leaves the machine</th></tr>
         </thead>
         <tbody>
-          <tr><th scope="row">No model configured</th><td>Nothing from Spackle. Installed scanners may fetch their own vulnerability databases.</td></tr>
+          <tr><th scope="row">No model configured</th><td>Nothing from Spackle beyond the target you name: a git URL is cloned, and a running target receives the scope-bound requests of the scan. Installed scanners may fetch their own vulnerability databases.</td></tr>
           <tr><th scope="row">Hosted provider</th><td>Prompts, plus redacted excerpts of the files the model asks to read, go to the provider you chose. Secret values are replaced before sending.</td></tr>
           <tr><th scope="row">Local model</th><td>Requests go to localhost only.</td></tr>
           <tr><th scope="row"><code class="nb">--offline</code></th><td>Any non-loopback connection by Spackle is refused, and a remote provider is rejected before the run starts.</td></tr>

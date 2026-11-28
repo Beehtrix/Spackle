@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The clone of a git URL target (`clones/<run-id>` in the state directory) is now owner-only, like the run's own files. `git clone` used to create it with the user's umask, so on most Linux systems other local users could read the cloned source.
 - `--offline` together with `--pr` (or `pr = true` in `[fix]`) is now refused with exit code 2. The pull request step pushed a branch and called `gh` even in offline mode, which is described as refusing every connection that would leave the machine.
 - A dry run of a paid model without `--yes` and without a terminal now says that the real run would be refused because nobody can confirm the estimate, instead of exiting 0 with only the estimate.
 - The 256 MiB limit on an external scanner's report now holds. The report was copied into memory in a way that bypassed the limit, so a scanner that wrote more was read in full.

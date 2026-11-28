@@ -58,7 +58,7 @@ Spackle has no telemetry. It does not report usage, errors or findings to the pr
 
 ## What is stored locally
 
-Each run writes to the state directory, `.spackle/` in the working directory unless `state_dir` says otherwise. Files are created with owner-only permissions.
+Each run writes to the state directory, `.spackle/` in the working directory unless `state_dir` says otherwise. Its directories and files, the clone of a git URL target included, are created with owner-only permissions.
 
 | Item | Location | Content |
 | :--- | :--- | :--- |

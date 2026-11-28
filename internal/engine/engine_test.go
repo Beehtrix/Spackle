@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -610,8 +611,14 @@ func TestCloneIsRemovedWhenNoRunIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(clones, res.RunID)); err != nil {
+	st, err := os.Stat(filepath.Join(clones, res.RunID))
+	if err != nil {
 		t.Fatalf("a stored run lost its clone: %v", err)
+	}
+	// The clone holds the target's source, so it is owner-only like the
+	// rest of the state directory. Windows has no permission bits to check.
+	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("clone directory mode = %v, want owner-only", st.Mode().Perm())
 	}
 }
 
