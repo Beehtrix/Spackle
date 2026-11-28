@@ -430,6 +430,10 @@ func TestExchangeRedaction(t *testing.T) {
 		auth.Store(r.Header.Get("Authorization") + "|" + r.Header.Get("X-Operator"))
 		w.Header().Add("Set-Cookie", "sessionid=topsecretvalue; Path=/; HttpOnly")
 		w.Header().Add("Set-Cookie", "theme=dark; Path=/")
+		w.Header().Set("X-Auth-Token", "opaque-tok-0451")
+		w.Header().Set("X-Session-Id", "opaque-sid-0451")
+		w.Header().Set("Authentication-Info", "nextnonce=opaque-nn-0451")
+		w.Header().Set("WWW-Authenticate", `Bearer realm="api"`)
 		_, _ = io.WriteString(w, "key: "+secret+"\n")
 	}))
 	defer in.Close()
@@ -456,6 +460,16 @@ func TestExchangeRedaction(t *testing.T) {
 	}
 	if !strings.Contains(sc, "sessionid=[redacted]") || !strings.Contains(sc, "HttpOnly") || !strings.Contains(sc, "theme=[redacted]") {
 		t.Fatalf("Set-Cookie = %q, want names and attributes kept", sc)
+	}
+	// A credential the target hands out in a header is masked by name;
+	// a challenge that only names a scheme stays readable.
+	for _, name := range []string{"X-Auth-Token", "X-Session-Id", "Authentication-Info"} {
+		if ex.RespHeaders[name] != "[redacted]" {
+			t.Fatalf("response header %s recorded as %q", name, ex.RespHeaders[name])
+		}
+	}
+	if ex.RespHeaders["Www-Authenticate"] != `Bearer realm="api"` {
+		t.Fatalf("WWW-Authenticate = %q, want it kept", ex.RespHeaders["Www-Authenticate"])
 	}
 	if strings.Contains(ex.RespBody, secret) || !strings.Contains(ex.RespBody, "[REDACTED:") {
 		t.Fatalf("response body not redacted: %q", ex.RespBody)

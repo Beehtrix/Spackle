@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Response headers of a running target whose name marks a credential (`X-Auth-Token`, `X-Session-Id`, `Authentication-Info` and the like) are recorded and shown to the model as `[redacted]`, as request headers already were. `WWW-Authenticate` and `Proxy-Authenticate` stay readable.
 - A running-target request whose path has a dot segment with parameters, white space or a NUL byte attached (`..;`, `..;jsessionid=1`, `..%20`) is refused by the scope check, since some servers resolve it as `..`.
 - A password or token whose value starts with `$` is now reported and redacted. Only a whole variable reference (`$NAME`, `${...}`, `%NAME%`) is still treated as a placeholder.
 - `spackle verify` runs a stored proof only from the scanned directory or one that contains it, checks it as a scan checks a new proof (allowed program, files inside `spackle_poc/`), and runs it in the image configured for its language instead of the one stored with it. A runs folder whose files are tracked by git is not read by `verify`, `report`, `runs`, `baseline` or the MCP tools, and a finding id must be a single path element (letters, digits, `.`, `_`, `-`).

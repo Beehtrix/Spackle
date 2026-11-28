@@ -507,9 +507,27 @@ func maskResponseHeaders(h http.Header) map[string]string {
 			out[name] = strings.Join(lines, "\n")
 			continue
 		}
+		// A response can hand out a credential in a header of its own
+		// (X-Auth-Token, X-Session-Id, X-Api-Key). An opaque value matches
+		// no redaction rule, so the name decides, as for requests. The
+		// challenge headers name a scheme and hold no credential.
+		if credentialHeader(name) && !challengeHeader(name) {
+			out[name] = masked
+			continue
+		}
 		out[name] = redacted(strings.ToValidUTF8(strings.Join(values, ", "), "\uFFFD"))
 	}
 	return out
+}
+
+// challengeHeader reports whether a response header only describes how to
+// authenticate, so its value is kept readable for the model.
+func challengeHeader(name string) bool {
+	switch http.CanonicalHeaderKey(name) {
+	case "Www-Authenticate", "Proxy-Authenticate":
+		return true
+	}
+	return false
 }
 
 // maskSetCookie keeps the cookie name and attributes and drops the value.
