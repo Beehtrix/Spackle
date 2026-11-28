@@ -159,6 +159,13 @@ func TestPermitsPaths(t *testing.T) {
 		{"trailing slash prefix boundary", []string{"/api/"}, "/apiv2", false},
 		{"second prefix", []string{"/api", "/health"}, "/health", true},
 		{"traversal under root is cleaned", []string{"/"}, "/a/../b", true},
+		{"dot segment with parameters", []string{"/api"}, "/api/..;/admin", false},
+		{"dot segment with encoded semicolon", []string{"/api"}, "/api/..%3b/admin", false},
+		{"dot segment with named parameter", []string{"/api"}, "/api/..;jsessionid=1/admin", false},
+		{"single dot with parameters", []string{"/api"}, "/api/.;x/y", false},
+		{"dot segment with trailing space", []string{"/api"}, "/api/..%20/admin", false},
+		{"dot segment with NUL", []string{"/api"}, "/api/..%00/admin", false},
+		{"parameters on a name are fine", []string{"/api"}, "/api/v1;version=2/x", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

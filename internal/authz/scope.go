@@ -336,6 +336,20 @@ func requestPath(u *url.URL) (string, error) {
 	if strings.Contains(low, "%2e") || strings.Contains(low, "%2f") || strings.Contains(low, "%5c") {
 		return refuse("it holds a doubly encoded dot, slash or backslash")
 	}
+	// Some servers drop a segment's parameters (";jsessionid=..."), a NUL
+	// byte or trailing white space before resolving dot segments, so
+	// "/app/..;/admin" reaches "/admin". path.Clean keeps such a segment as
+	// a name. A dot segment with anything attached is refused.
+	for _, seg := range strings.Split(p, "/") {
+		if strings.ContainsRune(seg, 0) {
+			return refuse("it holds a NUL byte")
+		}
+		base, _, _ := strings.Cut(seg, ";")
+		base = strings.TrimRight(base, " \t\r\n\v\f")
+		if (base == "." || base == "..") && base != seg {
+			return refuse("a dot segment carries parameters or white space")
+		}
+	}
 	c := path.Clean(p)
 	if hasDotDot(c) {
 		return refuse("it still holds \"..\" after cleaning")
