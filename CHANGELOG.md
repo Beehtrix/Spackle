@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Spackle no longer runs git on a repository whose own `.git/config` names a program for git to run: a filter, diff or merge driver, or, for the push of `--pr`, a credential helper, ssh command or remote pack program. Such a directory is scanned as a plain directory, and the message names the setting. Signature display is turned off on every git call, and `git archive` gets the same overrides as the other calls.
 - A recorded fix patch (`fix.patch`, the ledger, every report and MCP reply) shows a detected secret as its `[REDACTED:...]` marker on both sides. Where the model kept a marker, the file written to the fix branch gets the original value back instead of the marker text, and a reply with a marker that stands for no secret in the file is rejected.
 - `spackle verify` now runs proofs under the `[budget]` sandbox run and wall time caps, as a scan does. A proof that the caps stop is not run, and its finding keeps its status with a note. Its evidence files are numbered after the scan's, in the same way scan and debug number theirs.
 - The Kubernetes and workflow rules parse YAML with `go.yaml.in/yaml/v4` instead of v3, which is frozen upstream.

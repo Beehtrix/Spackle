@@ -31,24 +31,126 @@ func Available() bool {
 	return err == nil
 }
 
-// run executes git in dir and returns trimmed stdout.
-func run(ctx context.Context, dir string, args ...string) (string, error) {
-	// core.hooksPath to an empty location and protocol restrictions keep a
-	// target repository from executing code through git itself.
-	base := []string{
-		"-c", "core.hooksPath=" + os.DevNull,
-		"-c", "core.fsmonitor=false",
-		"-c", "protocol.ext.allow=never",
-		"-c", "protocol.file.allow=user",
-	}
-	cmd := exec.CommandContext(ctx, "git", append(base, args...)...) //nolint:gosec // fixed program, argument vector, no shell
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
+// ErrUnsafeConfig is returned, instead of running git, for a repository
+// whose own configuration names a program for git to run. It also matches
+// ErrNotRepo, so callers treat such a directory as one that is not in git.
+var ErrUnsafeConfig = errors.New("the repository's own git configuration names a program for git to run")
+
+type unsafeConfigError struct{ key string }
+
+func (e unsafeConfigError) Error() string {
+	return fmt.Sprintf("%s (%s), so Spackle does not run git on it. Remove that setting from .git/config to scan it as a repository", ErrUnsafeConfig, e.key)
+}
+
+func (e unsafeConfigError) Is(target error) bool {
+	return target == ErrUnsafeConfig || target == ErrNotRepo
+}
+
+// baseArgs keep a target repository from executing code through git
+// itself: hooks go to an empty location, fsmonitor and signature display
+// are off, and the protocols that can run a program are refused.
+var baseArgs = []string{
+	"-c", "core.hooksPath=" + os.DevNull,
+	"-c", "core.fsmonitor=false",
+	"-c", "log.showSignature=false",
+	"-c", "protocol.ext.allow=never",
+	"-c", "protocol.file.allow=user",
+}
+
+func baseEnv() []string {
+	return append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_ASKPASS=",
 		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_ATTR_NOSYSTEM=1",
 		"GIT_OPTIONAL_LOCKS=0",
 	)
+}
+
+// localCommandKey reports whether a repository-level configuration key
+// names a program that git runs. Overrides on the command line cannot
+// cover them all (a filter or diff driver has a name the repository
+// chooses), so a repository that sets one is not given to git at all.
+// The network keys matter only to commands that reach a remote.
+func localCommandKey(key string, network bool) bool {
+	k := strings.ToLower(key)
+	sub, last := "", k
+	if i := strings.LastIndexByte(k, '.'); i >= 0 {
+		last = k[i+1:]
+	}
+	if i := strings.IndexByte(k, '.'); i >= 0 {
+		sub = k[:i]
+	}
+	switch {
+	case sub == "filter" && (last == "clean" || last == "smudge" || last == "process"):
+		return true
+	case sub == "diff" && (k == "diff.external" || last == "textconv" || last == "command"):
+		return true
+	case sub == "merge" && last == "driver":
+		return true
+	case k == "core.alternaterefscommand", k == "uploadpack.packobjectshook":
+		return true
+	}
+	if !network {
+		return false
+	}
+	switch {
+	case k == "core.sshcommand", k == "core.gitproxy", k == "core.askpass":
+		return true
+	case sub == "credential" && last == "helper":
+		return true
+	case sub == "remote" && (last == "receivepack" || last == "uploadpack" || last == "proxy"):
+		return true
+	}
+	return false
+}
+
+// checkLocalConfig refuses a repository whose own configuration (local or
+// worktree scope, includes resolved) sets a key localCommandKey names.
+// Listing the configuration runs nothing. Outside a repository it returns
+// nil and leaves the error to the command itself.
+func checkLocalConfig(ctx context.Context, dir string, network bool) error {
+	cmd := exec.CommandContext(ctx, "git", "config", "--list", "--show-scope", "--name-only") //nolint:gosec // fixed program and arguments
+	cmd.Dir = dir
+	cmd.Env = baseEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		// Not a repository, or no git: the command that follows reports it.
+		return nil //nolint:nilerr // the listing failing is not the caller's error
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		scope, key, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok || (scope != "local" && scope != "worktree") {
+			continue
+		}
+		if localCommandKey(key, network) {
+			return unsafeConfigError{key: key}
+		}
+	}
+	return nil
+}
+
+func networkCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "push", "fetch", "pull", "ls-remote":
+		return true
+	}
+	return false
+}
+
+// run executes git in dir and returns trimmed stdout.
+func run(ctx context.Context, dir string, args ...string) (string, error) {
+	if dir != "" {
+		if err := checkLocalConfig(ctx, dir, networkCommand(args)); err != nil {
+			return "", err
+		}
+	}
+	cmd := exec.CommandContext(ctx, "git", append(append([]string{}, baseArgs...), args...)...) //nolint:gosec // fixed program, argument vector, no shell
+	cmd.Dir = dir
+	cmd.Env = baseEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -390,9 +492,13 @@ func Archive(ctx context.Context, dir, rev, dest string) error {
 	// operator's index or working tree, unlike a checkout with --work-tree.
 	// autocrlf is forced off so the export holds the bytes that were
 	// committed, whatever the machine-wide git configuration says.
-	cmd := exec.CommandContext(ctx, "git", "-c", "core.autocrlf=false", "archive", "--format=tar", rev) //nolint:gosec // fixed program, argument vector, no shell
+	if err := checkLocalConfig(ctx, dir, false); err != nil {
+		return err
+	}
+	args := append(append([]string{}, baseArgs...), "-c", "core.autocrlf=false", "archive", "--format=tar", rev)
+	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixed program, argument vector, no shell
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = baseEnv()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()

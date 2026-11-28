@@ -71,6 +71,49 @@ func TestHeadSHAAndClean(t *testing.T) {
 	}
 }
 
+// A repository whose own configuration names a program for git to run is
+// not handed to git: the program never starts, and the directory is
+// treated as one that is not in git.
+func TestRepositoryConfigThatRunsProgramsIsRefused(t *testing.T) {
+	dir := newRepo(t)
+	writeFile(t, dir, ".gitattributes", "* filter=x\n")
+	commit(t, dir, "attributes")
+	git(t, dir, "config", "filter.x.clean", "touch ran-filter")
+	writeFile(t, dir, "a.txt", "changed\n")
+
+	_, err := IsClean(context.Background(), dir)
+	if !errors.Is(err, ErrUnsafeConfig) || !errors.Is(err, ErrNotRepo) || !strings.Contains(err.Error(), "filter.x.clean") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := Archive(context.Background(), dir, "HEAD", t.TempDir()); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("archive err = %v", err)
+	}
+	if _, serr := os.Stat(filepath.Join(dir, "ran-filter")); serr == nil {
+		t.Fatal("the repository's filter program ran")
+	}
+
+	// A remote helper matters only to commands that reach a remote.
+	clean := newRepo(t)
+	git(t, clean, "config", "credential.helper", "touch ran-helper")
+	if _, err := HeadSHA(context.Background(), clean); err != nil {
+		t.Fatalf("a credential helper refused a local command: %v", err)
+	}
+	if _, err := run(context.Background(), clean, "push", "origin", "main"); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("push err = %v", err)
+	}
+	for key, want := range map[string]bool{
+		"filter.lfs.process": true, "diff.pdf.textconv": true, "diff.external": true, "merge.ours.driver": true,
+		"core.sshCommand": false, "user.email": false, "diff.renames": false, "filter.x.required": false,
+	} {
+		if got := localCommandKey(key, false); got != want {
+			t.Errorf("localCommandKey(%q) = %v, want %v", key, got, want)
+		}
+	}
+	if !localCommandKey("core.sshCommand", true) || !localCommandKey("remote.origin.uploadpack", true) {
+		t.Error("network keys are not checked for a network command")
+	}
+}
+
 func TestHeadSHAOutsideRepo(t *testing.T) {
 	if !Available() {
 		t.Skip("git is not installed")
