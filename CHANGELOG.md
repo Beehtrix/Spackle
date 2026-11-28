@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The external scanners run in an empty directory of their own instead of the target, so they no longer read `trivy.yaml`, `.trivyignore`, `.hadolint.yaml` or `.gitleaksignore` from it. gitleaks is given a config that extends its default rules in place of the target's `.gitleaks.toml`, and osv-scanner an empty config in place of `osv-scanner.toml` files. Semgrep still honors a `.semgrepignore`, and the seeder status then says so.
 - Response headers of a running target whose name marks a credential (`X-Auth-Token`, `X-Session-Id`, `Authentication-Info` and the like) are recorded and shown to the model as `[redacted]`, as request headers already were. `WWW-Authenticate` and `Proxy-Authenticate` stay readable.
 - A running-target request whose path has a dot segment with parameters, white space or a NUL byte attached (`..;`, `..;jsessionid=1`, `..%20`) is refused by the scope check, since some servers resolve it as `..`.
 - A password or token whose value starts with `$` is now reported and redacted. Only a whole variable reference (`$NAME`, `${...}`, `%NAME%`) is still treated as a placeholder.
