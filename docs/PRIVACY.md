@@ -34,7 +34,7 @@ With per-stage models, each stage's prompts go to that stage's provider.
 
 ## What is always redacted
 
-Every outbound message passes through redaction before a provider call: the system prompt, user text, tool results, and tool arguments being replayed. Tools also redact their own output before returning it. A detected secret is replaced by `[REDACTED:<rule>:<hash>]`, the name of the rule that matched and a short hash of the value.
+Every outbound message passes through redaction before a provider call: the system prompt, user text, tool results, and tool arguments being replayed. Tools also redact their own output before returning it. A detected secret is replaced by `[REDACTED:<rule>:<hash>]`, the name of the rule that matched and a short hash of the value. The hash is keyed with a random value that each Spackle process makes when it starts and never writes down: the same secret has the same hash within a run, so two secrets can be told apart, but a hash cannot be checked against guessed passwords, and it differs between runs.
 
 The rules cover private key blocks, AWS access key ids and secret keys, GitHub and GitLab tokens, Slack tokens and webhooks, Stripe keys, Google API keys, Anthropic and OpenAI keys, JSON Web Tokens, passwords in URLs, and a generic rule for high-entropy values assigned to secret-looking names. Redaction goes further than reporting: it also hides values the reporting rules skip as placeholders or plain strings, and the values the infrastructure checks report by their name (a Dockerfile `ENV` or `ARG` value, a Kubernetes `env` value, a short quoted value such as a Terraform `password`). Only a whole variable or template reference (`$NAME`, `${...}`, `{{ ... }}`) is left readable.
 

@@ -3,6 +3,7 @@ package redact
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -28,9 +29,28 @@ var (
 	genericValue = "Tr0ub4dor" + "&3xQz9!"
 )
 
-func hashOf(v string) string {
+func hashOf(v string) string { return Hash(v) }
+
+// A marker's hash is keyed, so it is stable within a process but is not
+// the plain digest anyone could recompute from a guess; Mask drops it so
+// text compared across runs comes out the same.
+func TestMarkerHashIsKeyedAndMaskHasNone(t *testing.T) {
+	v := "hunter22"
 	sum := sha256.Sum256([]byte(v))
-	return hex.EncodeToString(sum[:])[:8]
+	if Hash(v) == hex.EncodeToString(sum[:])[:8] {
+		t.Fatal("the marker hash is the plain sha256 of the value")
+	}
+	first, again := Hash(v), Hash(string([]byte(v)))
+	if first != again || len(first) != 8 {
+		t.Fatal("the marker hash is not stable within a process")
+	}
+	masked := Mask(`password = "` + v + `"`)
+	if masked != `password = "[REDACTED:generic-secret]"` {
+		t.Fatalf("Mask = %q", masked)
+	}
+	if regexp.MustCompile(`[0-9a-f]{8}\]`).MatchString(masked) {
+		t.Fatalf("Mask kept a hash: %q", masked)
+	}
 }
 
 func TestRulesSortedAndComplete(t *testing.T) {

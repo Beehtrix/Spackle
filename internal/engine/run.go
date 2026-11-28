@@ -94,7 +94,9 @@ func readSourceLines(root, file string) []string {
 	if err != nil {
 		return nil
 	}
-	text, _ := redact.Apply(strings.ReplaceAll(string(b), "\r\n", "\n"))
+	// Masked, not Apply: a marker's hash is keyed per process, and a
+	// fingerprint must come out the same in every run.
+	text := redact.Mask(strings.ReplaceAll(string(b), "\r\n", "\n"))
 	return strings.Split(text, "\n")
 }
 

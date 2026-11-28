@@ -4,6 +4,8 @@
 package redact
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"math"
@@ -20,7 +22,7 @@ type Match struct {
 	Start int    // byte offset of the secret in the scanned text
 	End   int    // byte offset just past the secret
 	Line  int    // 1-based line of Start
-	Hash  string // first 8 hex digits of sha256(value)
+	Hash  string // 8 hex digits of a keyed hash of the value, see Hash
 }
 
 // rule is one detector. Group selects the capture group that holds the
@@ -289,9 +291,8 @@ func scan(text string, redaction bool) []Match {
 			if keep != nil && !keep(value) {
 				continue
 			}
-			sum := sha256.Sum256([]byte(value))
 			cands = append(cands, candidate{
-				Match: Match{Rule: r.name, Start: start, End: end, Hash: hex.EncodeToString(sum[:])[:8]},
+				Match: Match{Rule: r.name, Start: start, End: end, Hash: Hash(value)},
 				prio:  prio,
 			})
 		}
@@ -330,10 +331,44 @@ func Marker(rule, hash string) string {
 	return "[REDACTED:" + rule + ":" + hash + "]"
 }
 
-// Hash returns the 8 hex digit fingerprint used in markers and matches.
+// Hash returns the 8 hex digit fingerprint used in markers and matches. It
+// is keyed with a random value made when the process starts and kept only
+// in memory, so the same secret gets the same marker within a run, which
+// is all a reader needs to tell two secrets apart, but a marker cannot be
+// checked against guesses offline, nor linked to the same secret in
+// another run or repository.
 func Hash(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])[:8]
+	mac := hmac.New(sha256.New, hashKey)
+	mac.Write([]byte(value))
+	return hex.EncodeToString(mac.Sum(nil))[:8]
+}
+
+var hashKey = func() []byte {
+	k := make([]byte, 32)
+	if _, err := rand.Read(k); err != nil {
+		panic("redact: no randomness for the marker key: " + err.Error())
+	}
+	return k
+}()
+
+// Mask is Apply with markers that carry no hash, "[REDACTED:<rule>]". It
+// is for text compared across runs, such as the lines a finding's
+// fingerprint is made from, where the keyed hash would differ every run.
+func Mask(text string) string {
+	ms := Matches(text)
+	if len(ms) == 0 {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	pos := 0
+	for _, m := range ms {
+		b.WriteString(text[pos:m.Start])
+		b.WriteString("[REDACTED:" + m.Rule + "]")
+		pos = m.End
+	}
+	b.WriteString(text[pos:])
+	return b.String()
 }
 
 // Apply replaces each secret in text with "[REDACTED:<rule>:<hash>]" and
