@@ -77,7 +77,7 @@ func (g *globalFlags) registerGroups(fs *flag.FlagSet, groups flagGroup) {
 	if has(flagsModel) {
 		fs.StringVar(&g.provider, "provider", "", "model `provider`: anthropic, openai, openai-compatible or ollama")
 		fs.StringVar(&g.model, "model", "", "model `name` for the provider")
-		fs.StringVar(&g.baseURL, "base-url", "", "endpoint `url` for the openai-compatible and ollama providers")
+		fs.StringVar(&g.baseURL, "base-url", "", "endpoint `url` of the provider: required for openai-compatible, optional for the others")
 	}
 	if has(flagsBudget) {
 		fs.IntVar(&g.budgetTokens, "budget-tokens", 0, "hard cap on total model `tokens` for the run")

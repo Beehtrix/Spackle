@@ -45,7 +45,7 @@ inputs:
     required: false
     default: ''
   base-url:
-    description: Endpoint for the openai-compatible provider.
+    description: Endpoint of the provider. Required for openai-compatible, optional for the others.
     required: false
     default: ''
   budget-usd:

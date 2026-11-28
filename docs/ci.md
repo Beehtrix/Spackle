@@ -58,7 +58,7 @@ Release archives exist for Linux, macOS and Windows runners on x64 and arm64.
 | `upload-run` | `false` | Upload the run directory (ledger, reports, proofs, patches) as the artifact `spackle-run-<run id>`, so you can download it and run `spackle report` or `spackle verify` on it later. It holds code excerpts and proof output, so treat it as sensitive |
 | `provider` | empty | Model provider: `anthropic`, `openai`, `openai-compatible` or `ollama`. Empty runs the deterministic stages only, unless a committed `spackle.toml` has a `[model]` table (see below) |
 | `model` | empty | Model name for the provider |
-| `base-url` | empty | Endpoint for the `openai-compatible` provider |
+| `base-url` | empty | Endpoint of the provider. Required for `openai-compatible`, optional for the others |
 | `budget-usd` | `2` | Hard cap on model spend for the run, in USD. Used only when `provider` is set |
 | `fix` | `false` | Write and verify fixes. Off by default in CI; findings are still reported |
 | `diff-base` | empty | Report only on files changed since this revision. See [Scan only what a pull request changed](#scan-only-what-a-pull-request-changed) |

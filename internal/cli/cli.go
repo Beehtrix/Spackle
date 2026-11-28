@@ -43,8 +43,8 @@ func commands() []command {
 	return []command{
 		{"scan", "[path|url]", "Find, demonstrate, explain and fix flaws in a target", runScan},
 		{"debug", "[path] --test <name> | --issue <file|text>", "Reproduce a failure, find the root cause, fix and verify", runDebug},
-		{"verify", "<run-id>", "Re-run stored proofs against the current target", runVerify},
-		{"report", "<run-id>", "Render a stored run in any format", runReport},
+		{"verify", "[run-id]", "Re-run stored proofs against the current target", runVerify},
+		{"report", "[run-id]", "Render a stored run in any format", runReport},
 		{"runs", "[prune|compare]", "List stored runs, delete old ones, or compare two", runRuns},
 		{"baseline", "[run-id]", "Write a baseline file that accepts the findings of a stored run", runBaseline},
 		{"rules", "", "List the built-in rules that [scan] disable_rules can name", runRules},
