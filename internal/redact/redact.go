@@ -101,7 +101,8 @@ var rules = []rule{
 	{
 		name: "private-key-block",
 		any:  []string{"-----BEGIN"},
-		re:   regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`),
+		// The optional " BLOCK" covers an armored OpenPGP secret key.
+		re: regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`),
 	},
 	{
 		name: "aws-access-key-id",
@@ -158,6 +159,14 @@ var rules = []rule{
 		name: "jwt",
 		any:  []string{"eyJ"},
 		re:   regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}`),
+	},
+	{
+		// An HTTP Authorization value: a header line, a git extraheader,
+		// or the same written as an assignment. The scheme stays readable.
+		name: "authorization-header",
+		any:  []string{"authorization"}, fold: true,
+		re:     regexp.MustCompile(`(?i)\bauthorization["'\]]*\s*[:=]\s*["']?(?:basic|bearer|token|digest)\s+([A-Za-z0-9._~+/=-]{8,})`),
+		groups: []int{1},
 	},
 	{
 		name:       "basic-auth-url",

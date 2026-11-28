@@ -39,7 +39,7 @@ func TestRulesSortedAndComplete(t *testing.T) {
 		t.Fatalf("Rules() is not sorted: %v", got)
 	}
 	want := []string{
-		"anthropic-key", "aws-access-key-id", "aws-secret-access-key", "basic-auth-url",
+		"anthropic-key", "authorization-header", "aws-access-key-id", "aws-secret-access-key", "basic-auth-url",
 		"generic-secret", "github-token", "gitlab-token", "google-api-key", "jwt",
 		"openai-key", "private-key-block", "slack-token", "slack-webhook", "stripe-key",
 	}
@@ -280,6 +280,30 @@ func TestEmptyAndPlainText(t *testing.T) {
 
 // Every rule is gated by a literal check, and the gate never hides a match:
 // for each rule, a text the regular expression matches must pass its gate.
+// An armored OpenPGP secret key and the credential of an Authorization
+// header, in a request or a git extraheader, are found and redacted; the
+// scheme stays readable.
+func TestPGPKeysAndAuthorizationValues(t *testing.T) {
+	pgp := "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBF" + "xyz\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----"
+	if ms := Scan(pgp); len(ms) != 1 || ms[0].Rule != "private-key-block" {
+		t.Fatalf("Scan(pgp key) = %+v", ms)
+	}
+	token := "eC1hY2Nlc3MtdG9rZW46b3BhcXVl"
+	for _, text := range []string{
+		"Authorization: Basic " + token,
+		"\textraheader = AUTHORIZATION: basic " + token,
+		`headers["Authorization"] = "Bearer ` + token + `"`,
+	} {
+		out, ms := Apply(text)
+		if len(ms) != 1 || strings.Contains(out, token) || !strings.Contains(strings.ToLower(out), "basic") && !strings.Contains(out, "Bearer") {
+			t.Errorf("Apply(%q) = %q, %+v", text, out, ms)
+		}
+	}
+	if ms := Scan("Authorization: Bearer"); len(ms) != 0 {
+		t.Errorf("a scheme without a credential matched: %+v", ms)
+	}
+}
+
 // Values the infrastructure seeders report by their name are redacted too,
 // and so are values the reporting rules skip as placeholders or plain
 // strings. Scan, which reports, is unchanged: those stay out of it.
@@ -331,6 +355,7 @@ func TestRuleGatesNeverHideAMatch(t *testing.T) {
 		"jwt":                   "eyJhbGciOiJ" + ".eyJzdWIiOiIx" + ".c2lnbmF0dXJl",
 		"basic-auth-url":        "postgres://app:" + "s3cr3t-Pa55w0rd" + "@db.internal/app",
 		"generic-secret":        "Client-Secret: \"" + "q9Zr7Lm2Xv8Tn4Kd" + "\"",
+		"authorization-header":  "Authorization: Basic " + "eC1hY2Nlc3MtdG9rZW46b3BhcXVl",
 		"config-env-secret":     "ENV APP_PASSWORD=" + "hunter22",
 		"config-k8s-secret":     "- name: DB_PASSWORD\n  value: " + "hunter22",
 		"config-short-secret":   `password = "` + "abc1" + `"`,
