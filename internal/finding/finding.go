@@ -279,6 +279,8 @@ func (f *Finding) Validate() error {
 
 	if strings.TrimSpace(f.ID) == "" {
 		add("id is empty")
+	} else if !SafeID(f.ID) {
+		add("id %q may hold only letters, digits, '.', '_' and '-', starting with a letter or digit", textClip(f.ID))
 	}
 	if strings.TrimSpace(f.Title) == "" {
 		add("title is empty")
@@ -376,6 +378,32 @@ func validCWE(s string) bool {
 		}
 	}
 	return true
+}
+
+// SafeID reports whether id can be used as one path element: 1 to 64
+// letters, digits, '.', '_' or '-', starting with a letter or digit. A
+// finding id names its folder in the run directory, and a run folder can
+// come from somewhere else, so every id is checked before it becomes part
+// of a path.
+func SafeID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if !alnum && (i == 0 || c != '.' && c != '_' && c != '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func textClip(s string) string {
+	if len(s) > 40 {
+		return s[:40] + "..."
+	}
+	return s
 }
 
 var labelOrder = map[string]int{"critical": 4, "high": 3, "medium": 2, "low": 1, "none": 0}

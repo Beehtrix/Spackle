@@ -699,6 +699,9 @@ func (s *server) listRuns(_ context.Context, raw json.RawMessage) result {
 	if err := decodeArgs("list_runs", raw, &a, "no arguments"); err != nil {
 		return errorf("%v", err)
 	}
+	if err := engine.CheckStateDir(s.cfg.StateDir); err != nil {
+		return errorf("list_runs: %v", err)
+	}
 	dir := engine.RunsDir(s.cfg.StateDir)
 	names, err := report.RunNames(dir)
 	if err != nil {

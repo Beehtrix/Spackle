@@ -143,6 +143,21 @@ func WorktreeDir(stateDir, runID string) string { return filepath.Join(stateDir,
 // CacheDir returns the directory of the map cache, which runs share.
 func CacheDir(stateDir string) string { return filepath.Join(stateDir, "cache") }
 
+// CheckStateDir refuses a state directory whose runs folder holds files
+// tracked by git. Spackle never commits runs, so tracked runs came with the
+// repository, not from a scan on this machine, and reading them would let
+// the repository choose what report, verify and the MCP tools act on.
+func CheckStateDir(stateDir string) error {
+	dir := RunsDir(stateDir)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return nil
+	}
+	if gitx.HasTracked(context.Background(), dir) {
+		return fmt.Errorf("%w: %s holds files tracked by git, so its runs came with the repository and were not made by a scan on this machine. Spackle does not read them: remove them from git (git rm -r --cached %s), or set state_dir to another directory", ErrRefused, filepath.ToSlash(dir), filepath.ToSlash(dir))
+	}
+	return nil
+}
+
 // RunDirs returns every directory a run owns in the state directory: its
 // run directory, the clone of its target and its fix worktree. Deleting a
 // run deletes them all; the map cache is shared and is not among them.
@@ -181,6 +196,9 @@ func NewRunID(stateDir string, now time.Time) (string, error) {
 // ResolveRun finds a run directory by id, accepting a unique prefix or the
 // word "latest".
 func ResolveRun(stateDir, id string) (string, error) {
+	if err := CheckStateDir(stateDir); err != nil {
+		return "", err
+	}
 	dir := RunsDir(stateDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -270,6 +288,9 @@ func finish(runDir, runID string) (Result, error) {
 // run summary that listings read.
 func WriteArtifacts(runDir string, run report.Run) error {
 	for _, f := range run.Findings {
+		if !finding.SafeID(f.ID) {
+			return fmt.Errorf("finding id %q cannot name a folder: the run's ledger is not one Spackle wrote", f.ID)
+		}
 		dir := filepath.Join(runDir, "findings", f.ID)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fmt.Errorf("write finding folder: %w", err)

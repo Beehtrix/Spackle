@@ -108,6 +108,9 @@ func printRunRow(env Env, r runRow) {
 // Names come from reading the directory, never from an argument, so nothing
 // outside the runs directory can be named.
 func storedRuns(stateDir string) ([]runRow, error) {
+	if err := engine.CheckStateDir(stateDir); err != nil {
+		return nil, err
+	}
 	dir := engine.RunsDir(stateDir)
 	names, err := report.RunNames(dir)
 	if err != nil {

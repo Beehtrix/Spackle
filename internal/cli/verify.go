@@ -77,7 +77,12 @@ func runVerify(env Env, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	outcomes, err := verifyEngine(ctx, engine.VerifyOptions{Config: cfg, RunDir: runDir, Progress: env.Stderr, Findings: ids})
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "spackle verify: %v\n", err)
+		return ExitError
+	}
+	outcomes, err := verifyEngine(ctx, engine.VerifyOptions{Config: cfg, RunDir: runDir, Progress: env.Stderr, Findings: ids, Dir: cwd})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "spackle verify: %v\n", err)
 		if errors.Is(err, engine.ErrRefused) {

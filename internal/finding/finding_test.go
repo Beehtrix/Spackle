@@ -105,6 +105,23 @@ func TestValidateRejections(t *testing.T) {
 	}
 }
 
+// A finding id names a folder, so it must be one plain path element.
+func TestIDsAreSinglePathElements(t *testing.T) {
+	for id, want := range map[string]bool{
+		"SPK-0A1B2C3D": true, "SPK-1": true, "c1": true, "a.b_c-d": true,
+		"": false, ".": false, "..": false, "../x": false, "a/b": false, `a\b`: false, "-x": false, ".hidden": false, "a b": false,
+	} {
+		if got := SafeID(id); got != want {
+			t.Errorf("SafeID(%q) = %v, want %v", id, got, want)
+		}
+	}
+	f := valid()
+	f.ID = "../../elsewhere"
+	if err := f.Validate(); err == nil {
+		t.Fatal("an id with a path was accepted")
+	}
+}
+
 func TestValidateReportsEveryProblemAtOnce(t *testing.T) {
 	f := Finding{}
 	err := f.Validate()
