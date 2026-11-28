@@ -446,3 +446,34 @@ func TestChangedStaged(t *testing.T) {
 		t.Fatalf("no commit yet: %q, err = %v", got, err)
 	}
 }
+
+// A credential typed into a target URL is not repeated in an error and is
+// not left in the clone's configuration.
+func TestCloneKeepsURLCredentialsOutOfErrorsAndConfig(t *testing.T) {
+	src := newRepo(t)
+	secret := "pw-0451-" + "x"
+	remote := "https://user:" + secret + "@spackle.invalid/owner/repo.git"
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url.file:///"+strings.TrimPrefix(filepath.ToSlash(src), "/")+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://user:"+secret+"@spackle.invalid/owner/repo.git")
+
+	dest := filepath.Join(t.TempDir(), "clone")
+	if err := Clone(context.Background(), remote, dest); err != nil {
+		t.Fatalf("clone: %v", err)
+	}
+	cfg, err := os.ReadFile(filepath.Join(dest, ".git", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(cfg), secret) || !strings.Contains(string(cfg), "spackle.invalid/owner/repo.git") {
+		t.Fatalf("clone config:\n%s", cfg)
+	}
+
+	err = Clone(context.Background(), "https://user:"+secret+"@127.0.0.1:1/missing.git", filepath.Join(t.TempDir(), "c2"))
+	if err == nil || strings.Contains(err.Error(), secret) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := scrubURLCreds("x https://a:b@h/p and ssh://u@h2/r"); got != "x https://h/p and ssh://h2/r" {
+		t.Fatalf("scrubURLCreds = %q", got)
+	}
+}

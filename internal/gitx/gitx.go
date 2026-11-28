@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -161,7 +162,7 @@ func run(ctx context.Context, dir string, args ...string) (string, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), firstLine(msg))
+		return "", fmt.Errorf("git %s: %s", scrubURLCreds(strings.Join(args, " ")), scrubURLCreds(firstLine(msg)))
 	}
 	return strings.TrimRight(stdout.String(), "\r\n"), nil
 }
@@ -278,13 +279,31 @@ func CloneRef(ctx context.Context, remote, dest, ref string) error {
 		args = append(args, "--branch", ref)
 	}
 	_, err := run(ctx, "", append(args, "--", remote, dest)...)
+	shown := scrubURLCreds(remote)
 	if err != nil {
 		if ref != "" {
-			return fmt.Errorf("clone %s at %s: %w. Check the URL, that the branch or tag exists, and your access; a commit hash is not accepted here", remote, ref, err)
+			return fmt.Errorf("clone %s at %s: %w. Check the URL, that the branch or tag exists, and your access; a commit hash is not accepted here", shown, ref, err)
 		}
-		return fmt.Errorf("clone %s: %w. Check the URL and your access, or clone it yourself and pass the directory", remote, err)
+		return fmt.Errorf("clone %s: %w. Check the URL and your access, or clone it yourself and pass the directory", shown, err)
+	}
+	// git records the URL as given in the clone's configuration. A
+	// credential in it would stay on disk with the run, so the remote is
+	// set to the URL without it.
+	if shown != remote {
+		if _, serr := run(ctx, dest, "remote", "set-url", "origin", "--", shown); serr != nil {
+			return fmt.Errorf("clone %s: the credential in the URL could not be removed from the clone's configuration: %w", shown, serr)
+		}
 	}
 	return nil
+}
+
+// urlCreds matches the user information of a URL, scheme://user:pass@.
+var urlCreds = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@`)
+
+// scrubURLCreds removes the user information from every URL in s, so an
+// error or a stored URL never holds a credential typed into a target URL.
+func scrubURLCreds(s string) string {
+	return urlCreds.ReplaceAllString(s, "$1")
 }
 
 // Log returns up to n one-line history entries for path (or the whole

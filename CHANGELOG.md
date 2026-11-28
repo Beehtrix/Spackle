@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A user name and password in a git URL target are no longer repeated in clone errors, and the clone's `origin` is set to the URL without them, so they are not kept on disk with the run.
 - Redaction and the secrets check cover armored OpenPGP secret keys and the credential of an `Authorization` value (a request header, a git `extraheader`, an assignment), keeping the scheme readable. The model's file tools no longer read inside `.git`, `.hg`, `.svn` or `.spackle`.
 - Redaction now covers the values the Dockerfile, Kubernetes and Terraform checks report as hardcoded secrets (unquoted `ENV` and `ARG` values, Kubernetes `env` values, short or plain quoted values), and values the reporting rules skip as placeholders or low-entropy strings. Only whole variable and template references stay readable. Reporting is unchanged. Quotes stored in a finding's flow are redacted again before they are kept.
 - The external scanners run in an empty directory of their own instead of the target, so they no longer read `trivy.yaml`, `.trivyignore`, `.hadolint.yaml` or `.gitleaksignore` from it. gitleaks is given a config that extends its default rules in place of the target's `.gitleaks.toml`, and osv-scanner an empty config in place of `osv-scanner.toml` files. Semgrep still honors a `.semgrepignore`, and the seeder status then says so.
