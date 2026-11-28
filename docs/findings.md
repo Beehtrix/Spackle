@@ -14,7 +14,7 @@ Each run directory, `<state_dir>/runs/<run-id>/`, holds:
 | `findings/<id>/finding.json` | One finding, in the schema below |
 | `findings/<id>/poc/` | The proof of concept and `poc.json`, when one was run |
 | `findings/<id>/evidence/` | Output of every sandbox run for the finding |
-| `findings/<id>/fix.patch` | The patch, when one was accepted |
+| `findings/<id>/fix.patch` | The patch, when one was accepted. A detected secret appears in it as its `[REDACTED:...]` marker; the files on the fix branch keep the real value |
 | `findings/<id>/review.md` | The reason, when the finding was dismissed |
 | `evidence/` | Output of sandbox runs that belong to no single finding |
 | `evidence/exchanges/` | Recorded requests and responses, for a running target |

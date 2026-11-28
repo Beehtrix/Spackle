@@ -11,6 +11,7 @@ import (
 
 	"github.com/TMHSDigital/spackle/internal/budget"
 	"github.com/TMHSDigital/spackle/internal/llm"
+	"github.com/TMHSDigital/spackle/internal/redact"
 	"github.com/TMHSDigital/spackle/internal/sandbox"
 )
 
@@ -360,6 +361,55 @@ func TestVerifyFixKeepsTheFilesLineEndings(t *testing.T) {
 	// Only the changed function is in the patch, not every line of the file.
 	if strings.Contains(patch, "-def get(conn, note_id)") || strings.Contains(patch, "-import sqlite3") {
 		t.Fatalf("the patch rewrites unchanged lines:\n%s", patch)
+	}
+}
+
+// The model reads a secret as its marker. A fix of a file that holds one
+// writes the real value back on the lines it kept, and the recorded patch
+// shows the secret only as its marker, on either side.
+func TestVerifyFixKeepsSecretsOutOfThePatch(t *testing.T) {
+	value := "Tr0ub4dor" + "&3xQz9!"
+	secretLine := `DB_PASSWORD = "` + value + `"` + "\n"
+	run := func(t *testing.T, reply map[string]string) (string, map[string]string, string) {
+		t.Helper()
+		f := setup(t, budget.Caps{})
+		if err := os.WriteFile(filepath.Join(f.root, "app.py"), []byte(secretLine+appPy), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var purposes []string
+		problem, files, patch, _, _, err := verifyFix(context.Background(), dbgBox(f, fixRuntime(nil), &purposes), FixInput{Language: "python", Image: fixImage}, fixReply(t, reply))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return problem, files, patch
+	}
+
+	// The secret line is left alone, near the changed code.
+	problem, files, patch := run(t, map[string]string{"app.py": redact.KeepLines(secretLine + fixedSearch)})
+	if problem != "" {
+		t.Fatalf("problem = %q", problem)
+	}
+	if files["app.py"] != secretLine+fixedSearch {
+		t.Fatalf("the written file lost the original value:\n%s", files["app.py"])
+	}
+	if strings.Contains(patch, value) || !strings.Contains(patch, "+    return conn.execute") {
+		t.Fatalf("patch:\n%s", patch)
+	}
+
+	// The fix replaces the secret line itself.
+	envLine := "DB_PASSWORD = os.environ[\"DB_PASSWORD\"]\n"
+	problem, files, patch = run(t, map[string]string{"app.py": envLine + fixedSearch})
+	if problem != "" {
+		t.Fatalf("problem = %q", problem)
+	}
+	if strings.Contains(patch, value) || strings.Contains(files["app.py"], value) || !strings.Contains(patch, "-DB_PASSWORD = \"[REDACTED:") {
+		t.Fatalf("patch:\n%s", patch)
+	}
+
+	// A marker that stands for nothing in the file is refused.
+	problem, _, _ = run(t, map[string]string{"app.py": "TOKEN = \"[REDACTED:generic-secret:0000beef]\"\n" + fixedSearch})
+	if !strings.Contains(problem, "redaction marker") {
+		t.Fatalf("problem = %q", problem)
 	}
 }
 
