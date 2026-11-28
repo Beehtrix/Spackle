@@ -146,7 +146,7 @@ func restoreSecrets(orig, content string) (string, error) {
 	if strings.Contains(orig, "\r\n") {
 		eol = "\r\n"
 	}
-	for _, m := range redact.Scan(orig) {
+	for _, m := range redact.Matches(orig) {
 		value := orig[m.Start:m.End]
 		marker := redact.Marker(m.Rule, m.Hash)
 		// A secret that spans lines is shown as its marker followed by

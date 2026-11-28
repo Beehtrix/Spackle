@@ -280,6 +280,41 @@ func TestEmptyAndPlainText(t *testing.T) {
 
 // Every rule is gated by a literal check, and the gate never hides a match:
 // for each rule, a text the regular expression matches must pass its gate.
+// Values the infrastructure seeders report by their name are redacted too,
+// and so are values the reporting rules skip as placeholders or plain
+// strings. Scan, which reports, is unchanged: those stay out of it.
+func TestRedactionCoversWhatTheSeedersReport(t *testing.T) {
+	value := "hunter22"
+	for _, text := range []string{
+		"ENV DB_PASSWORD=" + value,
+		"ARG API_TOKEN=\"" + value + "\"",
+		"env:\n  - name: DB_PASSWORD\n    value: \"" + value + "\"\n",
+		`password = "` + value + `"`,
+		`password = "example-` + value + `"`,
+	} {
+		out, ms := Apply(text)
+		if len(ms) == 0 || strings.Contains(out, value) {
+			t.Errorf("Apply(%q) = %q: the value was not redacted", text, out)
+		}
+		if KeepLines(text) == text {
+			t.Errorf("KeepLines(%q) left the value", text)
+		}
+	}
+	if ms := Scan("ENV DB_PASSWORD=" + value); len(ms) != 0 {
+		t.Errorf("Scan reported a value the Docker seeder reports already: %+v", ms)
+	}
+	for _, text := range []string{"ENV DB_PASSWORD=$DB_PASSWORD", "ENV DB_PASSWORD=${DB_PASSWORD}", `password = "{{ vault }}"`, "- name: DB_TOKEN\n  value: true"} {
+		if out, _ := Apply(text); out != text {
+			t.Errorf("Apply(%q) = %q: a reference was hidden", text, out)
+		}
+	}
+	for _, name := range Rules() {
+		if strings.HasPrefix(name, "config-") {
+			t.Errorf("Rules lists the redaction-only rule %s, which disable_rules cannot name", name)
+		}
+	}
+}
+
 func TestRuleGatesNeverHideAMatch(t *testing.T) {
 	samples := map[string]string{
 		"private-key-block":     "-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----",
@@ -296,6 +331,9 @@ func TestRuleGatesNeverHideAMatch(t *testing.T) {
 		"jwt":                   "eyJhbGciOiJ" + ".eyJzdWIiOiIx" + ".c2lnbmF0dXJl",
 		"basic-auth-url":        "postgres://app:" + "s3cr3t-Pa55w0rd" + "@db.internal/app",
 		"generic-secret":        "Client-Secret: \"" + "q9Zr7Lm2Xv8Tn4Kd" + "\"",
+		"config-env-secret":     "ENV APP_PASSWORD=" + "hunter22",
+		"config-k8s-secret":     "- name: DB_PASSWORD\n  value: " + "hunter22",
+		"config-short-secret":   `password = "` + "abc1" + `"`,
 	}
 	for _, r := range rules {
 		if len(r.any) == 0 {
@@ -311,7 +349,7 @@ func TestRuleGatesNeverHideAMatch(t *testing.T) {
 			continue
 		}
 		found := false
-		for _, m := range Scan(sample) {
+		for _, m := range Matches(sample) {
 			found = found || m.Rule == r.name || m.Start >= 0
 		}
 		if !found {

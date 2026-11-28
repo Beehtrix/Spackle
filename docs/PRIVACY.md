@@ -36,7 +36,7 @@ With per-stage models, each stage's prompts go to that stage's provider.
 
 Every outbound message passes through redaction before a provider call: the system prompt, user text, tool results, and tool arguments being replayed. Tools also redact their own output before returning it. A detected secret is replaced by `[REDACTED:<rule>:<hash>]`, the name of the rule that matched and a short hash of the value.
 
-The rules cover private key blocks, AWS access key ids and secret keys, GitHub and GitLab tokens, Slack tokens and webhooks, Stripe keys, Google API keys, Anthropic and OpenAI keys, JSON Web Tokens, passwords in URLs, and a generic rule for high-entropy values assigned to secret-looking names.
+The rules cover private key blocks, AWS access key ids and secret keys, GitHub and GitLab tokens, Slack tokens and webhooks, Stripe keys, Google API keys, Anthropic and OpenAI keys, JSON Web Tokens, passwords in URLs, and a generic rule for high-entropy values assigned to secret-looking names. Redaction goes further than reporting: it also hides values the reporting rules skip as placeholders or plain strings, and the values the infrastructure checks report by their name (a Dockerfile `ENV` or `ARG` value, a Kubernetes `env` value, a short quoted value such as a Terraform `password`). Only a whole variable or template reference (`$NAME`, `${...}`, `{{ ... }}`) is left readable.
 
 The same applies to what is stored. A secret finding records the file, the line, the rule and the short hash, never the value. Sandbox output and recorded exchanges are redacted before they are written.
 

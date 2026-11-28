@@ -121,7 +121,11 @@ func BuildFinding(root string, d Draft, origin []string) (finding.Finding, error
 		default:
 			role = "propagation"
 		}
-		flow = append(flow, finding.FlowStep{Role: role, File: s.File, Line: line, Quote: textx.Clip(quote, 400), Note: note})
+		// The quote matched the redacted view of the file, so it holds
+		// markers, not values. Redacting it again keeps that true for a
+		// value the model learned some other way.
+		stored, _ := redact.Apply(quote)
+		flow = append(flow, finding.FlowStep{Role: role, File: s.File, Line: line, Quote: textx.Clip(stored, 400), Note: note})
 	}
 	if len(d.Flow) == 0 {
 		add("flow is empty: include at least the sink, quoted from the file")

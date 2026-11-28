@@ -42,7 +42,36 @@ type rule struct {
 	// literals are lower case and are looked up in the lower-cased text.
 	any  []string
 	fold bool
+	// keep is tuned for reporting: a finding on a placeholder would train
+	// operators to ignore the rule. Redaction errs the other way, since
+	// hiding a placeholder costs little and sending a secret cannot be
+	// undone, so Apply and KeepLines use redactKeep instead (nil keeps
+	// every candidate).
+	redactKeep func(value string) bool
+	// redactOnly rules widen what is redacted to the values the
+	// infrastructure seeders report by name (an ENV or ARG value, a
+	// Kubernetes env value, a short quoted value). They take no part in
+	// Scan, so the secrets seeder does not report those a second time.
+	redactOnly bool
 }
+
+// notReference keeps a value for redaction unless it is plainly a reference
+// to a variable or a template, which the model needs to see to follow a flow.
+func notReference(v string) bool {
+	t := strings.TrimSpace(v)
+	if envReference.MatchString(t) || strings.HasPrefix(t, "${") || strings.HasPrefix(t, "{{") || strings.HasPrefix(t, "$(") {
+		return false
+	}
+	switch strings.ToLower(t) {
+	case "true", "false", "null", "none", "nil", "":
+		return false
+	}
+	return true
+}
+
+// configNames are the names the infrastructure seeders treat as holding a
+// credential (seed.secretName).
+const configNames = `password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential`
 
 // possible reports whether the rule's literal gate lets text through.
 // lower returns the lower-cased text, computed at most once per scan.
@@ -131,18 +160,47 @@ var rules = []rule{
 		re:   regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}`),
 	},
 	{
-		name:   "basic-auth-url",
-		any:    []string{"://"},
-		re:     regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@"'<>]+:([^\s@/"'<>]+)@[A-Za-z0-9\[]`),
-		groups: []int{1},
-		keep:   func(v string) bool { return !isPlaceholder(v) },
+		name:       "basic-auth-url",
+		any:        []string{"://"},
+		re:         regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@"'<>]+:([^\s@/"'<>]+)@[A-Za-z0-9\[]`),
+		groups:     []int{1},
+		keep:       func(v string) bool { return !isPlaceholder(v) },
+		redactKeep: notReference,
 	},
 	{
 		name: "generic-secret",
 		any:  []string{"passw", "pwd", "secret", "token", "api", "access"}, fold: true,
-		re:     regexp.MustCompile(`(?i)(?:` + genericNames + `)[a-z0-9_-]*["']?\s*(?::=|=>|=|:)\s*(?:"([^"\n]{8,})"|'([^'\n]{8,})')`),
-		groups: []int{1, 2},
-		keep:   func(v string) bool { return !isPlaceholder(v) && entropy(v) >= 3.0 },
+		re:         regexp.MustCompile(`(?i)(?:` + genericNames + `)[a-z0-9_-]*["']?\s*(?::=|=>|=|:)\s*(?:"([^"\n]{8,})"|'([^'\n]{8,})')`),
+		groups:     []int{1, 2},
+		keep:       func(v string) bool { return !isPlaceholder(v) && entropy(v) >= 3.0 },
+		redactKeep: notReference,
+	},
+	// The rules below only redact. Each covers a form an infrastructure
+	// seeder reports as a hardcoded secret by its name.
+	{
+		// A Dockerfile ENV or ARG value, quoted or not: ENV DB_PASSWORD=x.
+		name: "config-env-secret", redactOnly: true,
+		any: []string{"env", "arg"}, fold: true,
+		re:         regexp.MustCompile(`(?im)^[ \t]*(?:ENV|ARG)[ \t]+[^\n]*?\b[a-z0-9_]*(?:` + configNames + `)[a-z0-9_]*[ \t]*[= ][ \t]*["']?([^\s"']{4,})`),
+		groups:     []int{1},
+		redactKeep: notReference,
+	},
+	{
+		// A Kubernetes env entry, whose name and value are on two lines.
+		name: "config-k8s-secret", redactOnly: true,
+		any: []string{"value:"}, fold: true,
+		re:         regexp.MustCompile(`(?i)-[ \t]*name:[ \t]*["']?[a-z0-9_.-]*(?:` + configNames + `)[a-z0-9_.-]*["']?[ \t]*\r?\n[ \t]*value:[ \t]*["']?([^\s"']{4,})`),
+		groups:     []int{1},
+		redactKeep: notReference,
+	},
+	{
+		// A quoted value too short or too plain for generic-secret to
+		// report, as in Terraform: password = "hunter2".
+		name: "config-short-secret", redactOnly: true,
+		any: []string{"passw", "pwd", "secret", "token", "key", "credential"}, fold: true,
+		re:         regexp.MustCompile(`(?i)\b[a-z0-9_.-]*(?:` + configNames + `)[a-z0-9_-]*["']?[ \t]*(?::=|=>|=|:)[ \t]*(?:"([^"\n]{4,})"|'([^'\n]{4,})')`),
+		groups:     []int{1, 2},
+		redactKeep: notReference,
 	},
 }
 
@@ -154,7 +212,9 @@ var marker = regexp.MustCompile(`\[REDACTED:[a-z0-9-]+:[0-9a-f]{8}\]`)
 func Rules() []string {
 	out := make([]string, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, r.name)
+		if !r.redactOnly {
+			out = append(out, r.name)
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -168,7 +228,14 @@ type candidate struct {
 // Scan returns the secrets in text, sorted by Start and non-overlapping.
 // When candidates overlap, the one that starts earliest wins, then the
 // longest, then the more specific rule.
-func Scan(text string) []Match {
+func Scan(text string) []Match { return scan(text, false) }
+
+// Matches is Scan for redaction: the matches Apply and KeepLines replace.
+// It also holds the redaction-only rules and values that Scan leaves out
+// as placeholders or low-entropy strings.
+func Matches(text string) []Match { return scan(text, true) }
+
+func scan(text string, redaction bool) []Match {
 	if text == "" {
 		return nil
 	}
@@ -185,8 +252,15 @@ func Scan(text string) []Match {
 	}
 	var cands []candidate
 	for prio, r := range rules {
+		if r.redactOnly && !redaction {
+			continue
+		}
 		if !r.possible(text, lower) {
 			continue
+		}
+		keep := r.keep
+		if redaction {
+			keep = r.redactKeep
 		}
 		for _, loc := range r.re.FindAllStringSubmatchIndex(text, -1) {
 			start, end := -1, -1
@@ -203,7 +277,7 @@ func Scan(text string) []Match {
 				continue
 			}
 			value := text[start:end]
-			if r.keep != nil && !r.keep(value) {
+			if keep != nil && !keep(value) {
 				continue
 			}
 			sum := sha256.Sum256([]byte(value))
@@ -256,7 +330,7 @@ func Hash(value string) string {
 // Apply replaces each secret in text with "[REDACTED:<rule>:<hash>]" and
 // returns the new text with the matches, whose offsets refer to the input.
 func Apply(text string) (string, []Match) {
-	ms := Scan(text)
+	ms := Matches(text)
 	if len(ms) == 0 {
 		return text, nil
 	}
@@ -345,7 +419,7 @@ func entropy(s string) float64 {
 // secret that spans lines is replaced by its marker followed by the same
 // number of newlines.
 func KeepLines(text string) string {
-	ms := Scan(text)
+	ms := Matches(text)
 	if len(ms) == 0 {
 		return text
 	}
