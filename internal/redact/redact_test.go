@@ -113,6 +113,8 @@ func TestGenericSecretFilters(t *testing.T) {
 		`password = "short"`,
 		`password = "abababababab"`, // low entropy
 		`password = os.getenv("DB_PASSWORD")`,
+		`password = "$DB_PASSWORD"`,
+		`password = "%DB_PASSWORD%"`,
 		`description = "` + genericValue + `"`,
 	}
 	for _, n := range negatives {
@@ -130,6 +132,13 @@ func TestGenericSecretFilters(t *testing.T) {
 		ms := Scan(p)
 		if len(ms) != 1 || ms[0].Rule != "generic-secret" || p[ms[0].Start:ms[0].End] != genericValue {
 			t.Errorf("Scan(%q) = %+v, want one generic-secret match on the literal contents", p, ms)
+		}
+	}
+	// A value that only starts with "$" is a secret, not a variable. A
+	// whole $NAME is a reference, as in a shell script.
+	for _, p := range []string{`password = "$` + genericValue + `"`, "url = https://deploy:$" + genericValue + "@git.internal/repo.git"} {
+		if out, ms := Apply(p); len(ms) != 1 || strings.Contains(out, genericValue) || strings.Contains(out, urlPassword) {
+			t.Errorf("Apply(%q) = %q, %+v: want the value redacted", p, out, ms)
 		}
 	}
 }

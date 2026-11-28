@@ -305,11 +305,16 @@ func isPlaceholder(v string) bool {
 	if strings.HasPrefix(low, "<") && strings.HasSuffix(low, ">") {
 		return true
 	}
-	if strings.HasPrefix(low, "$") || strings.HasPrefix(low, "%") && strings.HasSuffix(low, "%") {
+	// Only a whole value that is a variable reference: $NAME, ${...} (also
+	// caught by placeholderWords) or %NAME%. A real secret may start with
+	// "$", as generated passwords and crypt hashes often do.
+	if envReference.MatchString(strings.TrimSpace(v)) {
 		return true
 	}
 	return strings.Count(low, low[:1]) == len(low)
 }
+
+var envReference = regexp.MustCompile(`^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]+\}|%[A-Za-z_][A-Za-z0-9_]*%)$`)
 
 // IsPlaceholder is isPlaceholder for seeders that find secret-looking
 // values by structure and need the same notion of "obviously not real".
