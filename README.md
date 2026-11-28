@@ -287,7 +287,7 @@ The action installs a release, verifies its checksum and build provenance, runs 
 
 ## MCP
 
-`spackle mcp` serves Spackle's tools to an MCP client over stdin and stdout. You set the limits on the command line and the model chooses only within them: it can scan directories under `--root`, read reports and findings, and nothing else. It cannot pick a provider, raise a budget or reach a live target.
+`spackle mcp` serves Spackle's tools to an MCP client over stdin and stdout. You set the limits on the command line and the model chooses only within them: it can scan directories under `--root`, list and compare stored runs, read reports and findings, and run `doctor`, and nothing else. It cannot pick a provider, raise a budget or reach a live target.
 
 ```sh
 claude mcp add spackle -- spackle mcp --root /absolute/path/to/project
@@ -319,7 +319,8 @@ wall_time = "30m"
 | Setting | How |
 | :--- | :--- |
 | **Anthropic** | `--provider anthropic`, key in `ANTHROPIC_API_KEY` from the Anthropic console. A claude.ai subscription is not API access. |
-| **OpenAI-compatible** | `--provider openai-compatible --base-url <url>`: OpenRouter, OpenAI, Azure OpenAI, Together, Groq, Fireworks. |
+| **OpenAI** | `--provider openai`, key in `OPENAI_API_KEY`. |
+| **OpenAI-compatible** | `--provider openai-compatible --base-url <url>`, key in `SPACKLE_API_KEY`: OpenRouter, Azure OpenAI, Together, Groq, Fireworks. |
 | **Local** | `--provider ollama`, or a localhost `--base-url` for llama.cpp, LM Studio and vLLM. Add `--offline` to guarantee nothing leaves the machine. |
 | **Budgets** | Hard caps on tokens, spend, wall time, sandbox runs and findings. They cannot be turned off. When one is reached, the report lists what was skipped. |
 
