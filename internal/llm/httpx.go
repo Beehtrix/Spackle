@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -123,14 +124,13 @@ func doOnce(ctx context.Context, client *http.Client, provider, method, url stri
 // scrubURLError keeps a transport error from echoing a URL that might hold
 // credentials in its query string (some Azure-style endpoints do).
 func scrubURLError(err error) error {
-	msg := err.Error()
-	if i := strings.Index(msg, "?"); i >= 0 {
-		if j := strings.IndexAny(msg[i:], "\": "); j > 0 {
-			msg = msg[:i] + "?[query removed]" + msg[i+j:]
-		}
-	}
-	return errors.New(msg)
+	return errors.New(urlQuery.ReplaceAllString(err.Error(), "$1?[query removed]"))
 }
+
+// urlQuery matches the query string of every URL in a message, up to a
+// quote, white space or the end. A colon does not end it: a query value
+// can itself be a URL or a time.
+var urlQuery = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://[^\s"?#]*)\?[^\s"]*`)
 
 // errorMessage extracts a human-readable message from a provider error body.
 func errorMessage(data []byte) string {
