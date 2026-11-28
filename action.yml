@@ -17,7 +17,7 @@ inputs:
     required: false
     default: latest
   fail-on:
-    description: Lowest severity that fails the job (critical, high, medium, low or never).
+    description: Lowest severity that fails the job (critical, high, medium, low or never). Always passed to the scan, so fail_on in a committed spackle.toml does not apply in the Action.
     required: false
     default: high
   fail-on-confidence:
@@ -49,7 +49,7 @@ inputs:
     required: false
     default: ''
   budget-usd:
-    description: Hard cap on model spend for the run, in USD.
+    description: Hard cap on model spend for the run, in USD. Used only when provider is set; otherwise the [budget] of a committed spackle.toml applies.
     required: false
     default: '2'
   fix:

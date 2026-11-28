@@ -52,7 +52,7 @@ Release archives exist for Linux, macOS and Windows runners on x64 and arm64.
 | :--- | :--- | :--- |
 | `path` | `.` | Directory to scan, relative to the workspace |
 | `version` | `latest` | Spackle release to install, for example `v0.1.0`. `latest` resolves the newest release |
-| `fail-on` | `high` | Lowest severity that fails the job: `critical`, `high`, `medium`, `low` or `never` |
+| `fail-on` | `high` | Lowest severity that fails the job: `critical`, `high`, `medium`, `low` or `never`. It is always passed to the scan, so `fail_on` in a committed `spackle.toml` does not apply in the Action |
 | `fail-on-confidence` | empty | Lowest confidence a finding needs to count toward `fail-on`: `plausible` (every finding), `high` or `demonstrated`. Empty uses `fail_on_confidence` from a committed `spackle.toml`, whose default is `plausible` |
 | `upload-sarif` | `true` | Upload the SARIF report to code scanning. Needs `security-events: write` |
 | `upload-run` | `false` | Upload the run directory (ledger, reports, proofs, patches) as the artifact `spackle-run-<run id>`, so you can download it and run `spackle report` or `spackle verify` on it later. It holds code excerpts and proof output, so treat it as sensitive |
@@ -76,7 +76,7 @@ Release archives exist for Linux, macOS and Windows runners on x64 and arm64.
 | `has-sarif` | `true` when the scan wrote a SARIF report |
 | `run-id` | Id of the stored run. Empty when the scan was refused before a run was stored |
 | `run-dir` | Directory of the stored run, in the workspace. It is gone when the job ends unless `upload-run` is set |
-| `critical`, `high`, `medium`, `low` | Number of findings of that severity in the report, not counting dismissed ones |
+| `critical`, `high`, `medium`, `low` | Number of findings of that severity in the report, not counting dismissed ones. Findings that are fixed or accepted by a baseline are counted, so these can be above zero on a job that passes |
 
 Give the step an `id` to read them:
 
