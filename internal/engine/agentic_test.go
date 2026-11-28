@@ -457,6 +457,20 @@ func TestOfflineSkipsNetworkScannersAndRefusesClones(t *testing.T) {
 		t.Fatalf("offline clone: err = %v", err)
 	}
 
+	// A pull request pushes a branch and calls gh, so offline mode refuses
+	// it before anything runs, whether --pr or the config asked for it.
+	o = opts(t)
+	o.Config.Offline = true
+	o.Config.Fix.PR = true
+	if _, err := Run(context.Background(), o); !errors.Is(err, ErrRefused) || !errors.Is(err, llm.ErrOffline) || !strings.Contains(err.Error(), "--pr") {
+		t.Fatalf("offline pr: err = %v", err)
+	}
+	off := false
+	o.Config.Fix.Enabled = &off
+	if _, err := Run(context.Background(), o); err != nil {
+		t.Fatalf("offline with pr but fixes off must run: %v", err)
+	}
+
 	// The skipped scanners still appear in the report, with the reason.
 	o = opts(t, networkSeeder{fakeSeeder{name: "semgrep", leads: []seed.Lead{sqlLead()}}})
 	o.Config.Offline = true

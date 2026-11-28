@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `--offline` together with `--pr` (or `pr = true` in `[fix]`) is now refused with exit code 2. The pull request step pushed a branch and called `gh` even in offline mode, which is described as refusing every connection that would leave the machine.
 - A dry run of a paid model without `--yes` and without a terminal now says that the real run would be refused because nobody can confirm the estimate, instead of exiting 0 with only the estimate.
 - The 256 MiB limit on an external scanner's report now holds. The report was copied into memory in a way that bypassed the limit, so a scanner that wrote more was read in full.
 - `spackle bench` no longer accepts `--authorize`, `--pr`, `--fail-on`, `--fail-on-confidence` and `--format`, which it ignored, and never asks a fixture scan to open a pull request, even with `[fix] pr = true` in the config.

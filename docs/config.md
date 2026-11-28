@@ -253,7 +253,7 @@ A model served from a loopback address is treated as local: it costs nothing aga
 
 Loopback means `localhost`, a name ending in `.localhost`, `127.0.0.0/8` or `::1`. A private LAN address such as `192.168.1.20` is refused: it is another machine. A running target must also be on loopback when `--offline` is set.
 
-`--offline` refuses any connection Spackle itself would make to another machine: a remote model provider is rejected before the run starts, and a running target must be on localhost. It also keeps Spackle from starting things that would use the network on its behalf: a git URL target is refused instead of cloned, Semgrep, osv-scanner and Trivy are skipped (they download rules or vulnerability data) and shown as skipped in the report, and a sandbox image that is not already local is not pulled. See [PRIVACY.md](PRIVACY.md).
+`--offline` refuses any connection Spackle itself would make to another machine: a remote model provider is rejected before the run starts, and a running target must be on localhost. It also keeps Spackle from starting things that would use the network on its behalf: a git URL target is refused instead of cloned, Semgrep, osv-scanner and Trivy are skipped (they download rules or vulnerability data) and shown as skipped in the report, a sandbox image that is not already local is not pulled, and `--pr` (or `pr = true` in `[fix]`) is refused with exit code 2, because it pushes a branch and calls `gh`. See [PRIVACY.md](PRIVACY.md).
 
 **What to expect from a local model**
 

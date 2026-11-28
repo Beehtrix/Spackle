@@ -158,6 +158,9 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	if tgt.Kind == target.KindGit && opts.Config.Offline {
 		return Result{}, fmt.Errorf("%w: %w: cloning %s would leave this machine. Clone it yourself and scan the directory, or drop --offline", ErrRefused, llm.ErrOffline, tgt.Display)
 	}
+	if opts.Config.Offline && opts.Config.Fix.PR && opts.Config.Fix.On() {
+		return Result{}, fmt.Errorf("%w: %w: --pr pushes a branch and calls gh to open a pull request, which would leave this machine. Drop --pr (or pr in [fix]) and push the fix branch yourself, or drop --offline", ErrRefused, llm.ErrOffline)
+	}
 	if opts.Ref != "" && tgt.Kind != target.KindGit {
 		return Result{}, fmt.Errorf("%w: --ref names a branch or tag of a git URL target, and %s is not one. For a directory, check out the branch yourself", ErrRefused, tgt.Display)
 	}
