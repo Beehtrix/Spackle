@@ -303,6 +303,59 @@ func TestEmptyAndPlainText(t *testing.T) {
 // An armored OpenPGP secret key and the credential of an Authorization
 // header, in a request or a git extraheader, are found and redacted; the
 // scheme stays readable.
+// A remembered value is hidden in its own file under any spelling of the
+// path. One shaped like a token is hidden everywhere (a commit patch, a
+// sandbox run, a prompt); any other stays confined to its file.
+func TestRememberedValueScope(t *testing.T) {
+	token := "q7Zx" + "Lm29Vb84Kp"
+	weak := "hunter" + "2x"
+	code := "exec." + "Command(cmd)"
+	Remember("deploy/app.yaml", token)
+	Remember("deploy/app.yaml", weak)
+	Remember("deploy/app.yaml", code)
+	for _, name := range []string{"deploy/app.yaml", "./deploy//app.yaml", "deploy/x/../app.yaml", `deploy\app.yaml`, "Deploy/App.yaml"} {
+		if out := KeepLinesIn(name, "value: "+weak); strings.Contains(out, weak) {
+			t.Errorf("KeepLinesIn(%q) kept the value: %q", name, out)
+		}
+	}
+	if out, _ := Apply("+    value: " + token); strings.Contains(out, token) {
+		t.Errorf("a token-like value was not hidden outside its file: %q", out)
+	}
+	other := "cmd := " + code + " // " + weak
+	if out, _ := ApplyIn("main.go", other); out != other {
+		t.Errorf("a value that is not token-like was hidden outside its file: %q", out)
+	}
+	Alias("deploy/app.yaml", ".terraform/app.yaml")
+	if out := KeepLinesIn(".terraform/app.yaml", weak); strings.Contains(out, weak) {
+		t.Errorf("an alias of the file did not hide its value: %q", out)
+	}
+}
+
+func TestTokenLike(t *testing.T) {
+	for v, want := range map[string]bool{
+		"q7ZxLm29Vb84Kp":     true,
+		"dGVzdHRva2VuMTI=":   true,
+		"exec.Command(cmd)":  false,
+		"isAdmin==true1abcd": false,
+		"os.Getenv":          false,
+		"short1a":            false,
+		"alllettersnodigits": false,
+		"user.isAdmin12":     false,
+	} {
+		if got := tokenLike(v); got != want {
+			t.Errorf("tokenLike(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+// A name that only ends in "authorization" is not an Authorization header.
+func TestAuthorizationNeedsItsOwnName(t *testing.T) {
+	code := "isPreauthorization = computeHash1(x)"
+	if out, _ := Apply(code); out != code {
+		t.Errorf("Apply(%q) = %q", code, out)
+	}
+}
+
 // Reporting does not count prose or placeholders after a scheme as a
 // secret; redaction still hides them.
 func TestAuthorizationReportsOnlyCredentials(t *testing.T) {

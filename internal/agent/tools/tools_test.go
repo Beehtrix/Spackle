@@ -1558,3 +1558,18 @@ func TestToolsDoNotReadVersionControlOrState(t *testing.T) {
 		t.Fatalf("an ordinary file was refused: %s", res.Content)
 	}
 }
+
+// A commit patch hides the values remembered for the files it touches,
+// even a value that is not token-like.
+func TestPatchHidesTheValuesOfItsFiles(t *testing.T) {
+	weak := "s3cret" + "-pw"
+	redact.Remember("deploy/app.yaml", weak)
+	patch := "diff --git a/deploy/app.yaml b/deploy/app.yaml\n--- a/deploy/app.yaml\n+++ b/deploy/app.yaml\n@@ -1 +1 @@\n+    value: " + weak + "\n"
+	out := patch
+	for _, m := range patchFile.FindAllStringSubmatch(out, -1) {
+		out, _ = redact.ApplyIn(m[1], out)
+	}
+	if strings.Contains(out, weak) {
+		t.Fatalf("the patch kept the value:\n%s", out)
+	}
+}

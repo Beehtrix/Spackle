@@ -2,12 +2,15 @@ package seed
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/TMHSDigital/spackle/internal/finding"
 	"github.com/TMHSDigital/spackle/internal/redact"
+	"github.com/TMHSDigital/spackle/internal/walk"
 )
 
 // infraRun writes one file, lists it with walk.List and runs the
@@ -564,5 +567,29 @@ func TestDockerfileContinuationJoining(t *testing.T) {
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("parsing took %s", d)
+	}
+}
+
+// A value found in a file reached through a symbolic link is hidden when
+// the file is read by its target's path too.
+func TestRememberedValueFollowsALink(t *testing.T) {
+	root := t.TempDir()
+	content := "FROM a:1\nENV DB_PASSWORD=l1nkedv4lue\n"
+	target := filepath.Join(root, "vendor", "Dockerfile.real")
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "Dockerfile")); err != nil {
+		t.Skipf("symbolic links are not available: %v", err)
+	}
+	f := walk.File{Rel: "Dockerfile", Abs: filepath.Join(root, "Dockerfile"), Lang: "dockerfile"}
+	if _, err := (infraSeeder{}).Run(context.Background(), root, []walk.File{f}); err != nil {
+		t.Fatal(err)
+	}
+	if out := redact.KeepLinesIn("vendor/Dockerfile.real", content); strings.Contains(out, "l1nkedv4lue") {
+		t.Fatalf("the value was shown under the link's target: %q", out)
 	}
 }

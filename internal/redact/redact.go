@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"math"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -179,9 +180,10 @@ var rules = []rule{
 		// map, list, template or prefixed string, or an escaped quote.
 		name: "authorization-header",
 		any:  []string{"authorization"}, fold: true,
-		// No word boundary before the name: HTTP_AUTHORIZATION in an
-		// environment dump counts. ">" separates in XML.
-		re:     regexp.MustCompile(`(?i)authorization\\?["'\]]*\s*(?:=>|[:=,>])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?\s*(?:basic|bearer|token|digest|bot|apikey|api-key|ssws|negotiate|aws4-hmac-sha256|hmac-sha256|splunk|geniekey|sharedkey|oauth|mac)\s+([A-Za-z0-9._~+/=:-]{8,})`),
+		// Any character but a letter or digit may precede the name, so
+		// HTTP_AUTHORIZATION in an environment dump counts and
+		// isPreauthorization does not. ">" separates in XML.
+		re:     regexp.MustCompile(`(?i)(?:^|[^a-z0-9])authorization\\?["'\]]*\s*(?:=>|[:=,>])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?\s*(?:basic|bearer|token|digest|bot|apikey|api-key|ssws|negotiate|aws4-hmac-sha256|hmac-sha256|splunk|geniekey|sharedkey|oauth|mac)\s+([A-Za-z0-9._~+/=:-]{8,})`),
 		groups: []int{1},
 		// Reported only when it looks like a credential, so prose ("Basic
 		// credentials over TLS") and placeholders are not findings. It is
@@ -195,7 +197,7 @@ var rules = []rule{
 		// comma separates only when a string follows it.
 		name: "authorization-value",
 		any:  []string{"authorization"}, fold: true,
-		re:         regexp.MustCompile(`(?i)authorization\\?["'\]]*\s*(?:=>|[:=]|,\s*[fb]?\\?["'` + "`" + `])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?([A-Za-z0-9._~+/=-]{8,})`),
+		re:         regexp.MustCompile(`(?i)(?:^|[^a-z0-9])authorization\\?["'\]]*\s*(?:=>|[:=]|,\s*[fb]?\\?["'` + "`" + `])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?([A-Za-z0-9._~+/=-]{8,})`),
 		groups:     []int{1},
 		keep:       lettersAndDigits,
 		redactKeep: lettersAndDigits,
@@ -365,62 +367,173 @@ func scan(text string, redaction bool, file string) []Match {
 // than patterns can follow: continuation lines, flow maps, block scalars,
 // escaped quotes. Each value they report is remembered for the file it was
 // found in, and the *In functions redact it wherever it appears in that
-// file. Other text is never matched against it: a value from one file
-// hiding text elsewhere would let a scanned repository choose what the
-// model cannot see (ENV API_TOKEN=exec.Command(cmd) hiding that call in
-// every source file). Reporting (Scan) does not use the list.
+// file. A value shaped like a token (see tokenLike) is also redacted in
+// all other text, so it stays hidden in a commit patch, a sandbox run or a
+// prompt. Any other value is never matched outside its file: a value from
+// one file hiding text elsewhere would let a scanned repository choose
+// what the model cannot see (ENV API_TOKEN=exec.Command(cmd) hiding that
+// call in every source file). Reporting (Scan) does not use the lists.
 
-// maxRemembered bounds the values kept for the whole process. Past it new
-// values are not kept; nothing already kept is dropped.
+// maxRemembered bounds the values kept for the whole process. Past it the
+// files registered first are forgotten, oldest first; a scan registers its
+// files again each time it runs.
 const maxRemembered = 1 << 20
 
 var remembered struct {
 	sync.RWMutex
-	n     int
-	files map[string]map[string]bool
+	n      int
+	order  []string                   // file keys, oldest first
+	files  map[string]map[string]bool // file key -> values
+	global map[string]int             // token-like value -> files holding it
+	alias  map[string][]string        // file key -> other keys for the same file
 }
 
+// fileKey is the form a path is remembered under: forward slashes, cleaned,
+// no leading "./", case folded (Windows and macOS file names are not case
+// sensitive, and a key that matches too many spellings only hides more).
+func fileKey(file string) string {
+	k := path.Clean(strings.ReplaceAll(filepath.ToSlash(file), "\\", "/"))
+	k = strings.TrimPrefix(k, "./")
+	if k == "." || k == "" {
+		return ""
+	}
+	return strings.ToLower(k)
+}
+
+// tokenLike reports whether v looks like a generated credential rather than
+// anything code can be written with: at least 12 bytes of letters, digits
+// and the punctuation of tokens and encodings (+ / _ - . ~ : @, "=" only as
+// trailing padding), holding both a letter and a digit, and not a dotted
+// identifier. No call, operator, comparison or assignment fits.
+func tokenLike(v string) bool {
+	body := strings.TrimRight(v, "=")
+	if len(v) < 12 || len(body) == 0 || dottedIdentifier.MatchString(body) {
+		return false
+	}
+	var letter, digit bool
+	for _, r := range body {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+			letter = true
+		case r >= '0' && r <= '9':
+			digit = true
+		case strings.ContainsRune("+/_-.~:@", r):
+		default:
+			return false
+		}
+	}
+	return letter && digit
+}
+
+// dottedIdentifier is code such as exec.Command or os.Getenv.
+var dottedIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$`)
+
 // Remember registers a credential value found by structure in file (the
-// path relative to the target root, with forward slashes), so MatchesIn,
-// ApplyIn and KeepLinesIn redact it in that file. The value as the check
-// decoded it may not appear byte for byte (a multi-line YAML scalar, a
-// Dockerfile continuation, an escaped quote), so its pieces are kept too.
-// Pieces under 4 bytes are ignored.
+// path relative to the target root), so MatchesIn, ApplyIn and KeepLinesIn
+// redact it in that file, and every function redacts it everywhere when it
+// is token-like. The value as the check decoded it may not appear byte for
+// byte (a multi-line YAML scalar, a Dockerfile continuation, an escaped
+// quote), so its pieces are kept too. Pieces under 4 bytes are ignored.
 func Remember(file, value string) {
+	key := fileKey(file)
+	if key == "" {
+		return
+	}
 	pieces := strings.FieldsFunc(value, func(r rune) bool {
 		return unicode.IsSpace(r) || r == '"' || r == '\'' || r == '\\' || r == '`'
 	})
-	file = filepath.ToSlash(file)
 	remembered.Lock()
 	defer remembered.Unlock()
 	if remembered.files == nil {
 		remembered.files = map[string]map[string]bool{}
+		remembered.global = map[string]int{}
+		remembered.alias = map[string][]string{}
 	}
-	set := remembered.files[file]
+	set := remembered.files[key]
 	if set == nil {
 		set = map[string]bool{}
-		remembered.files[file] = set
+		remembered.files[key] = set
+		remembered.order = append(remembered.order, key)
 	}
 	for _, v := range append([]string{value}, pieces...) {
-		if len(v) < 4 || set[v] || remembered.n >= maxRemembered {
+		if len(v) < 4 || set[v] {
 			continue
+		}
+		for remembered.n >= maxRemembered && len(remembered.order) > 1 {
+			forgetOldest(key)
 		}
 		set[v] = true
 		remembered.n++
+		if tokenLike(v) {
+			remembered.global[v]++
+		}
 	}
 }
 
-// rememberedMatches finds every occurrence in text of a value remembered
-// for file that no marker covers. They rank after every rule, so a rule
-// that names the same bytes names the match.
-func rememberedMatches(file, text string, markers [][]int, prio int) []candidate {
-	if file == "" {
-		return nil
+// forgetOldest drops the values of the oldest file other than keep. The
+// caller holds the lock.
+func forgetOldest(keep string) {
+	for i, k := range remembered.order {
+		if k == keep {
+			continue
+		}
+		for v := range remembered.files[k] {
+			remembered.n--
+			if c := remembered.global[v]; c > 1 {
+				remembered.global[v] = c - 1
+			} else {
+				delete(remembered.global, v)
+			}
+		}
+		delete(remembered.files, k)
+		delete(remembered.alias, k)
+		remembered.order = append(remembered.order[:i:i], remembered.order[i+1:]...)
+		return
 	}
+}
+
+// Alias makes the values remembered for file also apply under other, a
+// second path to the same file (a symbolic link and its target).
+func Alias(file, other string) {
+	from, to := fileKey(file), fileKey(other)
+	if from == "" || to == "" || from == to {
+		return
+	}
+	remembered.Lock()
+	defer remembered.Unlock()
+	if remembered.alias == nil {
+		remembered.files = map[string]map[string]bool{}
+		remembered.global = map[string]int{}
+		remembered.alias = map[string][]string{}
+	}
+	for _, k := range remembered.alias[to] {
+		if k == from {
+			return
+		}
+	}
+	remembered.alias[to] = append(remembered.alias[to], from)
+}
+
+// rememberedMatches finds every occurrence in text of a token-like
+// remembered value, and of every value remembered for file, that no marker
+// covers. They rank after every rule, so a rule that names the same bytes
+// names the match.
+func rememberedMatches(file, text string, markers [][]int, prio int) []candidate {
 	remembered.RLock()
 	defer remembered.RUnlock()
+	values := map[string]bool{}
+	for v := range remembered.global {
+		values[v] = true
+	}
+	if key := fileKey(file); key != "" {
+		for _, k := range append([]string{key}, remembered.alias[key]...) {
+			for v := range remembered.files[k] {
+				values[v] = true
+			}
+		}
+	}
 	var out []candidate
-	for value := range remembered.files[filepath.ToSlash(file)] {
+	for value := range values {
 		for from := 0; ; {
 			i := strings.Index(text[from:], value)
 			if i < 0 {

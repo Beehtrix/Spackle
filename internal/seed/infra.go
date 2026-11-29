@@ -2,9 +2,11 @@ package seed
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	"github.com/TMHSDigital/spackle/internal/finding"
+	"github.com/TMHSDigital/spackle/internal/redact"
 	"github.com/TMHSDigital/spackle/internal/walk"
 )
 
@@ -59,8 +61,33 @@ func (infraSeeder) checks() func(walk.File) func(string) []Lead {
 		default:
 			return nil
 		}
+		aliasTarget(f)
 		return func(text string) []Lead { return check(f.Rel, text) }
 	}
+}
+
+// aliasTarget tells redaction that a file reached through a symbolic link
+// is the same file under its target's path, so a value found in it is
+// hidden when the agent reads it by either path.
+func aliasTarget(f walk.File) {
+	abs := filepath.ToSlash(f.Abs)
+	if !strings.HasSuffix(abs, "/"+f.Rel) {
+		return
+	}
+	root := filepath.FromSlash(strings.TrimSuffix(abs, "/"+f.Rel))
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return
+	}
+	target, err := filepath.EvalSymlinks(f.Abs)
+	if err != nil {
+		return
+	}
+	rel, err := filepath.Rel(realRoot, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return
+	}
+	redact.Alias(f.Rel, rel)
 }
 
 // infraCheck is the fixed part of an infrastructure lead.

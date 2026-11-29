@@ -25,6 +25,12 @@ func userinfoEnd(s string, p int) int {
 		return len(s)
 	}
 	end := delim(p)
+	// A quote or angle bracket before any ":" ends the authority: no
+	// password has started, so it closes a quoted URL ("url":"https://h",
+	// "contact":"a@b" must not lose its host).
+	if q := strings.IndexAny(s[p:end], "\"'<>"); q >= 0 && !strings.Contains(s[p:p+q], ":") {
+		end = p + q
+	}
 	if at := strings.LastIndexByte(s[p:end], '@'); at >= 0 {
 		e := p + at + 1
 		// With a password present, when what follows the "@" is not a

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/TMHSDigital/spackle/internal/agent"
 	"github.com/TMHSDigital/spackle/internal/agent/tools"
@@ -386,7 +387,9 @@ func hideFileSecrets(files map[string]string, s string) string {
 	s, _ = redact.Apply(s)
 	for name, content := range files {
 		for _, m := range redact.MatchesIn(name, content) {
-			if v := content[m.Start:m.End]; len(v) >= 4 {
+			// A short word ("pass", "test") is a piece of a value, not a
+			// secret by itself, and hiding it would garble the output.
+			if v := content[m.Start:m.End]; len(v) >= 8 || len(v) >= 4 && strings.IndexFunc(v, func(r rune) bool { return !unicode.IsLetter(r) }) >= 0 {
 				s = strings.ReplaceAll(s, v, redact.Marker(m.Rule, m.Hash))
 			}
 		}
