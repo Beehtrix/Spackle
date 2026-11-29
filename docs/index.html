@@ -144,19 +144,18 @@ img { max-width: 100%; height: auto; display: block; }
 .ev .k { color: var(--dim); }
 .src { font-size: 0.9rem; color: var(--muted); margin: 0.9rem 0 0; max-width: 78ch; }
 
-.pitch {
-  display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 2rem 3rem; align-items: start;
-  padding: 3rem 0 3.25rem;
-}
+/* the page's introduction: one centered column between the walkthrough
+   and the sections, which keep their left-aligned reading layout */
+.pitch { padding: 3.5rem 0 3.25rem; text-align: center; }
 h1 {
-  font: 400 clamp(1.3rem, 2.3vw, 1.65rem)/1.4 var(--serif);
-  margin: 0 0 1rem; max-width: 34ch; text-wrap: balance;
+  font: 400 clamp(1.4rem, 2.6vw, 1.9rem)/1.35 var(--serif);
+  margin: 0 auto 1rem; max-width: 34ch; text-wrap: balance;
 }
-.pitch p { margin: 0; color: var(--muted); max-width: 56ch; }
-.install { min-width: 0; }
+.pitch p { margin: 0 auto; color: var(--muted); max-width: 60ch; text-wrap: pretty; }
+.install { min-width: 0; max-width: 44rem; margin: 2rem auto 0; text-align: left; }
+.install .label { margin: 0 0 0.45rem; max-width: none; }
 .install pre { margin-bottom: 0.9rem; }
-.install .more { margin: 0; font-size: 0.94rem; display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; }
+.install .more { margin: 0; font-size: 0.94rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1.25rem; }
 
 /* code */
 pre {
@@ -275,8 +274,8 @@ td { color: var(--muted); }
 
 .top-link { margin: 1.75rem 0 0; font-size: 0.9rem; }
 
-footer { border-top: 1px solid var(--border); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.95rem; }
-footer ul { margin-bottom: 0.9rem; }
+footer { border-top: 1px solid var(--border); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.95rem; text-align: center; }
+footer ul { margin-bottom: 0.9rem; justify-content: center; }
 footer p { margin: 0; }
 
 @media (max-width: 46rem) {
@@ -288,7 +287,7 @@ footer p { margin: 0; }
   .hero { padding-top: 1.5rem; }
   .chain li { grid-template-columns: 1fr; gap: 0.25rem; padding: 1.1rem 0 1.2rem; }
   .ev { padding-top: 0.35rem; }
-  .pitch { grid-template-columns: 1fr; padding: 2.25rem 0 2.5rem; }
+  .pitch { padding: 2.25rem 0 2.5rem; }
   .notice { margin-bottom: 2.5rem; }
   section { grid-template-columns: 1fr; padding: 2.25rem 0; }
   .terms > div { grid-template-columns: 1fr; }
