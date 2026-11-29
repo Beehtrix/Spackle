@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -132,9 +133,13 @@ func looksLikeHost(s string) bool {
 // stripCreds removes user:password@ from a URL-like string.
 func stripCreds(s string) string {
 	u, err := url.Parse(s)
-	if err != nil || u.User == nil {
-		return s
+	if err == nil && u.User != nil {
+		u.User = nil
+		return u.String()
 	}
-	u.User = nil
-	return u.String()
+	// A URL that does not parse (a password with a raw "/" or "@") still
+	// loses everything between the scheme and the last "@".
+	return urlCreds.ReplaceAllString(s, "$1")
 }
+
+var urlCreds = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)(?:[^\s@]*@)+`)

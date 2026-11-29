@@ -292,11 +292,7 @@ func CloneRef(ctx context.Context, remote, dest, ref string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	args := []string{"clone", "--depth", "1", "--no-tags", "--single-branch"}
-	if ref != "" {
-		args = append(args, "--branch", ref)
-	}
-	_, err := run(ctx, "", append(args, "--", remote, dest)...)
+	_, err := run(ctx, "", cloneArgs(remote, ref, dest)...)
 	shown := scrubURLCreds(remote)
 	if err != nil {
 		if ref != "" {
@@ -316,7 +312,25 @@ func CloneRef(ctx context.Context, remote, dest, ref string) error {
 }
 
 // urlCreds matches the user information of a URL, scheme://user:pass@.
-var urlCreds = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@`)
+// cloneArgs is the argument vector of a shallow clone of remote at ref.
+func cloneArgs(remote, ref, dest string) []string {
+	var args []string
+	if scrubURLCreds(remote) != remote {
+		// The URL carries its own credential. No credential helper is
+		// asked, so none stores it (credential.helper=store writes it in
+		// plain text, a keychain keeps it).
+		args = append(args, "-c", "credential.helper=")
+	}
+	args = append(args, "clone", "--depth", "1", "--no-tags", "--single-branch")
+	if ref != "" {
+		args = append(args, "--branch", ref)
+	}
+	return append(args, "--", remote, dest)
+}
+
+// The user information ends at the last "@" before the host, and a
+// password typed without encoding may itself hold "@" or "/".
+var urlCreds = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)(?:[^\s@]*@)+`)
 
 // scrubURLCreds removes the user information from every URL in s, so an
 // error or a stored URL never holds a credential typed into a target URL.

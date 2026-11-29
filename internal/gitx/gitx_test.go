@@ -501,4 +501,18 @@ func TestCloneKeepsURLCredentialsOutOfErrorsAndConfig(t *testing.T) {
 	if got := scrubURLCreds("x https://a:b@h/p and ssh://u@h2/r"); got != "x https://h/p and ssh://h2/r" {
 		t.Fatalf("scrubURLCreds = %q", got)
 	}
+	// A password typed with a raw "@" or "/" is removed whole.
+	for _, in := range []string{"http://user:p@ss" + secret + "@host/x.git", "http://user:a/b" + secret + "@host/x.git", "https://" + secret + "@host/x.git"} {
+		if got := scrubURLCreds("clone " + in + ": failed"); strings.Contains(got, secret) || strings.Contains(got, "ss@") || !strings.Contains(got, "host/x.git") {
+			t.Errorf("scrubURLCreds(%q) = %q", in, got)
+		}
+	}
+	// A URL with a credential is cloned without asking a credential helper,
+	// so none stores it; one without keeps the operator's helpers.
+	if args := strings.Join(cloneArgs(remote, "", "d"), " "); !strings.HasPrefix(args, "-c credential.helper= clone ") {
+		t.Errorf("clone args = %q", args)
+	}
+	if args := strings.Join(cloneArgs("https://host/x.git", "", "d"), " "); strings.Contains(args, "credential.helper") {
+		t.Errorf("clone args = %q", args)
+	}
 }
