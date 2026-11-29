@@ -377,6 +377,25 @@ func TestExternalUnavailableNote(t *testing.T) {
 	}
 }
 
+// An ignore file a scanner reads from the target, at the root or nested,
+// is named in the seeder status, so a suppressed result is never silent.
+func TestIgnoreFilesAreFoundAtAnyDepth(t *testing.T) {
+	root, files := writeTree(t, map[string]string{
+		"a.py": "x=1\n", ".semgrepignore": "a.py\n", "svc/app.py": "x=1\n", "svc/.semgrepignore": "*\n", "svc/.gitleaksignore": "fp\n",
+	})
+	if got := strings.Join(ignoreFiles(root, ".semgrepignore", files), ","); got != ".semgrepignore,svc/.semgrepignore" {
+		t.Fatalf("semgrep ignores = %q", got)
+	}
+	if got := strings.Join(ignoreFiles(root, ".gitleaksignore", files), ","); got != "svc/.gitleaksignore" {
+		t.Fatalf("gitleaks ignores = %q", got)
+	}
+	for _, s := range External() {
+		if x := s.(*external); (x.name == "semgrep" || x.name == "gitleaks") && x.targetIgnore == "" {
+			t.Errorf("%s does not name the ignore file it reads from the target", x.name)
+		}
+	}
+}
+
 func TestExternalArgs(t *testing.T) {
 	root, files := writeTree(t, map[string]string{"a.py": "x=1\n", "svc/Dockerfile": "FROM a:1\n", "Dockerfile": "FROM a:1\n"})
 	work := filepath.Join(t.TempDir(), "work")

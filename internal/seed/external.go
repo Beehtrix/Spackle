@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,6 +132,9 @@ func External() []Seeder {
 		&external{
 			name: "gitleaks", bin: "gitleaks", network: netLocal, site: "gitleaks.io", leads: gitleaksLeads,
 			versionArgs: []string{"version"},
+			// gitleaks also reads .gitleaksignore from the scanned
+			// directory, which no flag turns off; the status names it.
+			targetIgnore: ".gitleaksignore",
 			// gitleaks reads .gitleaks.toml from the scanned directory unless
 			// --config names a file, and .gitleaksignore from its working
 			// directory. The file Spackle passes only extends the defaults.
@@ -313,18 +317,51 @@ func (e *external) Run(ctx context.Context, root string, files []walk.File) ([]L
 		return nil, err
 	}
 	note := st.note()
-	if e.targetIgnore != "" {
-		if _, serr := os.Stat(filepath.Join(absRoot, e.targetIgnore)); serr == nil {
-			ign := "the target's " + e.targetIgnore + " was honored, so the paths it lists were not scanned by " + e.name
-			if note != "" {
-				note += "; " + ign
-			} else {
-				note = ign
-			}
+	if found := ignoreFiles(absRoot, e.targetIgnore, files); len(found) > 0 {
+		ign := fmt.Sprintf("the target's %s was honored (%s), so what it lists was not reported by %s", e.targetIgnore, strings.Join(found, ", "), e.name)
+		if note != "" {
+			note += "; " + ign
+		} else {
+			note = ign
 		}
 	}
 	e.setNote(note)
 	return leads, nil
+}
+
+// ignoreFiles lists, relative to root, every file named name in the target:
+// at the root and in any directory of the listing. Scanners such as Semgrep
+// read nested ones too.
+func ignoreFiles(root, name string, files []walk.File) []string {
+	if name == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(rel string) {
+		if !seen[rel] {
+			seen[rel] = true
+			out = append(out, rel)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+		add(name)
+	}
+	for _, f := range files {
+		if path.Base(f.Rel) == name {
+			add(f.Rel)
+		}
+		if dir := path.Dir(f.Rel); dir != "." {
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir), name)); err == nil {
+				add(dir + "/" + name)
+			}
+		}
+	}
+	sort.Strings(out)
+	if len(out) > 5 {
+		out = append(out[:5], fmt.Sprintf("and %d more", len(out)-5))
+	}
+	return out
 }
 
 // neutralConfigs are the configuration files a scanner is given in place of
