@@ -124,7 +124,7 @@ func loadOriginals(root string, files map[string]string) (clean, originals map[s
 				content = strings.TrimSuffix(content, "\n") + "\r\n"
 			}
 		}
-		content, rerr = restoreSecrets(orig, content)
+		content, rerr = restoreSecrets(rel, orig, content)
 		if rerr != nil {
 			return nil, nil, fmt.Errorf("file %q: %w", name, rerr)
 		}
@@ -141,12 +141,12 @@ func loadOriginals(root string, files map[string]string) (clean, originals map[s
 // so a line it left alone must be written back as it was, not as the
 // marker text. A marker that matches no secret of the original file is
 // refused: writing it would replace working configuration with a stand-in.
-func restoreSecrets(orig, content string) (string, error) {
+func restoreSecrets(file, orig, content string) (string, error) {
 	eol := "\n"
 	if strings.Contains(orig, "\r\n") {
 		eol = "\r\n"
 	}
-	for _, m := range redact.Matches(orig) {
+	for _, m := range redact.MatchesIn(file, orig) {
 		value := orig[m.Start:m.End]
 		marker := redact.Marker(m.Rule, m.Hash)
 		// A secret that spans lines is shown as its marker followed by
@@ -170,7 +170,7 @@ func restoreSecrets(orig, content string) (string, error) {
 func storedPatch(names []string, originals, files map[string]string) string {
 	var diff strings.Builder
 	for _, n := range names {
-		diff.WriteString(diffx.UnifiedEdit(n, redact.KeepLines(hideKnownSecrets(originals[n], originals[n])), redact.KeepLines(hideKnownSecrets(originals[n], files[n]))))
+		diff.WriteString(diffx.UnifiedEdit(n, redact.KeepLinesIn(n, hideKnownSecrets(n, originals[n], originals[n])), redact.KeepLinesIn(n, hideKnownSecrets(n, originals[n], files[n]))))
 	}
 	return diff.String()
 }
@@ -186,14 +186,14 @@ func storedPatch(names []string, originals, files map[string]string) string {
 // back to the model and into the report.
 func hideAllKnownSecrets(originals map[string]string, out string) string {
 	out, _ = redact.Apply(out)
-	for _, orig := range originals {
-		out = hideKnownSecrets(orig, out)
+	for name, orig := range originals {
+		out = hideKnownSecrets(name, orig, out)
 	}
 	return out
 }
 
-func hideKnownSecrets(orig, content string) string {
-	for _, m := range redact.Matches(orig) {
+func hideKnownSecrets(file, orig, content string) string {
+	for _, m := range redact.MatchesIn(file, orig) {
 		value := orig[m.Start:m.End]
 		content = strings.ReplaceAll(content, value, redact.Marker(m.Rule, m.Hash)+strings.Repeat("\n", strings.Count(value, "\n")))
 	}

@@ -302,7 +302,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	// structure is redacted everywhere only from then on. Redacting the
 	// snippets again once all are done makes them the same every run.
 	for i := range leads {
-		leads[i].Snippet, _ = redact.Apply(leads[i].Snippet)
+		leads[i].Snippet, _ = redact.ApplyIn(leads[i].File, leads[i].Snippet)
 	}
 	leads, scanNotes := applyScanConfig(leads, opts.Config.Scan)
 	if changed != nil {

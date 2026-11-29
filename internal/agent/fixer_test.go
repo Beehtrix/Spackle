@@ -486,7 +486,7 @@ func TestRestoreSecretsKeepsAMultiLineKeyInACRLFFile(t *testing.T) {
 	view := strings.ReplaceAll(redact.KeepLines(orig), "\r\n", "\n")
 	content := strings.Replace(view, "x = 1", "x = 2", 1)
 	content = strings.ReplaceAll(content, "\n", "\r\n")
-	got, err := restoreSecrets(orig, content)
+	got, err := restoreSecrets("app.py", orig, content)
 	if err != nil {
 		t.Fatal(err)
 	}

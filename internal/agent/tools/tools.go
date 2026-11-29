@@ -369,7 +369,13 @@ func (r *Registry) text(abs string) (string, error) {
 	if fresh {
 		return raw, nil // scanned before and clean
 	}
-	red := redact.KeepLines(raw)
+	// Values the infrastructure checks found in this file are hidden in it
+	// too, and only in it.
+	rel := ""
+	if rr, rerr := filepath.Rel(r.realRoot, abs); rerr == nil {
+		rel = filepath.ToSlash(rr)
+	}
+	red := redact.KeepLinesIn(rel, raw)
 	entry := scanned{size: st.Size(), mod: st.ModTime()}
 	if red != raw {
 		entry.red = red

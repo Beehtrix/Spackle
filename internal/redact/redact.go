@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"math"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -262,14 +263,18 @@ type candidate struct {
 // Scan returns the secrets in text, sorted by Start and non-overlapping.
 // When candidates overlap, the one that starts earliest wins, then the
 // longest, then the more specific rule.
-func Scan(text string) []Match { return scan(text, false) }
+func Scan(text string) []Match { return scan(text, false, "") }
 
 // Matches is Scan for redaction: the matches Apply and KeepLines replace.
 // It also holds the redaction-only rules and values that Scan leaves out
 // as placeholders or low-entropy strings.
-func Matches(text string) []Match { return scan(text, true) }
+func Matches(text string) []Match { return scan(text, true, "") }
 
-func scan(text string, redaction bool) []Match {
+// MatchesIn is Matches for the content of file, and also finds the values
+// remembered for that file (see Remember).
+func MatchesIn(file, text string) []Match { return scan(text, true, file) }
+
+func scan(text string, redaction bool, file string) []Match {
 	if text == "" {
 		return nil
 	}
@@ -321,7 +326,7 @@ func scan(text string, redaction bool) []Match {
 		}
 	}
 	if redaction {
-		cands = append(cands, rememberedMatches(text, markers, len(rules))...)
+		cands = append(cands, rememberedMatches(file, text, markers, len(rules))...)
 	}
 	sort.SliceStable(cands, func(i, j int) bool {
 		a, b := cands[i], cands[j]
@@ -352,71 +357,64 @@ func scan(text string, redaction bool) []Match {
 // The infrastructure seeders find credentials by structure (a Dockerfile
 // ENV value, a Kubernetes env entry, a Terraform attribute) in more forms
 // than patterns can follow: continuation lines, flow maps, block scalars,
-// escaped quotes. Each value they report is remembered, and redaction
-// removes it wherever it appears afterwards in this process, whatever its
-// context. Reporting (Scan) does not use the list.
+// escaped quotes. Each value they report is remembered for the file it was
+// found in, and the *In functions redact it wherever it appears in that
+// file. Other text is never matched against it: a value from one file
+// hiding text elsewhere would let a scanned repository choose what the
+// model cannot see (ENV API_TOKEN=exec.Command(cmd) hiding that call in
+// every source file). Reporting (Scan) does not use the list.
 
-const maxRemembered = 65536
+// maxRemembered bounds the values kept for the whole process. Past it new
+// values are not kept; nothing already kept is dropped.
+const maxRemembered = 1 << 20
 
 var remembered struct {
 	sync.RWMutex
-	values map[string]bool
+	n     int
+	files map[string]map[string]bool
 }
 
-// Remember registers a credential value found by structure, so Apply,
-// KeepLines and Matches redact it everywhere. Values under 4 bytes are
-// ignored: they would match too much ordinary text.
-func Remember(value string) {
-	// The value as the check decoded it may not appear byte for byte in
-	// the file (a multi-line YAML scalar, a Dockerfile continuation, an
-	// escaped quote), so its pieces are remembered too. Only strings that
-	// look like credentials are kept: a scanned repository must not be
-	// able to hide ordinary code ("exec.Command", "admin") from the model
-	// by writing it as the value of a secret-looking name.
+// Remember registers a credential value found by structure in file (the
+// path relative to the target root, with forward slashes), so MatchesIn,
+// ApplyIn and KeepLinesIn redact it in that file. The value as the check
+// decoded it may not appear byte for byte (a multi-line YAML scalar, a
+// Dockerfile continuation, an escaped quote), so its pieces are kept too.
+// Pieces under 4 bytes are ignored.
+func Remember(file, value string) {
 	pieces := strings.FieldsFunc(value, func(r rune) bool {
 		return unicode.IsSpace(r) || r == '"' || r == '\'' || r == '\\' || r == '`'
 	})
+	file = filepath.ToSlash(file)
 	remembered.Lock()
 	defer remembered.Unlock()
-	if remembered.values == nil {
-		remembered.values = map[string]bool{}
+	if remembered.files == nil {
+		remembered.files = map[string]map[string]bool{}
+	}
+	set := remembered.files[file]
+	if set == nil {
+		set = map[string]bool{}
+		remembered.files[file] = set
 	}
 	for _, v := range append([]string{value}, pieces...) {
-		if !rememberable(v) {
+		if len(v) < 4 || set[v] || remembered.n >= maxRemembered {
 			continue
 		}
-		if len(remembered.values) >= maxRemembered {
-			// Full: start over rather than stop remembering. The oldest
-			// values belong to scans that are over.
-			remembered.values = map[string]bool{}
-		}
-		remembered.values[v] = true
+		set[v] = true
+		remembered.n++
 	}
 }
 
-// dottedIdentifier is code such as exec.Command or os.Getenv.
-var dottedIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$`)
-
-// rememberable reports whether v looks like a credential rather than a
-// word or a name in code: at least 8 bytes, no white space, holding a digit
-// or a symbol, and not a dotted identifier.
-func rememberable(v string) bool {
-	if len(v) < 8 || strings.IndexFunc(v, unicode.IsSpace) >= 0 || dottedIdentifier.MatchString(v) {
-		return false
+// rememberedMatches finds every occurrence in text of a value remembered
+// for file that no marker covers. They rank after every rule, so a rule
+// that names the same bytes names the match.
+func rememberedMatches(file, text string, markers [][]int, prio int) []candidate {
+	if file == "" {
+		return nil
 	}
-	return strings.IndexFunc(v, func(r rune) bool {
-		return unicode.IsDigit(r) || !unicode.IsLetter(r) && r != '_' && r != '.' && r != '-'
-	}) >= 0
-}
-
-// rememberedMatches finds every occurrence of a remembered value in text
-// that no marker covers. They rank after every rule, so a rule that names
-// the same bytes names the match.
-func rememberedMatches(text string, markers [][]int, prio int) []candidate {
 	remembered.RLock()
 	defer remembered.RUnlock()
 	var out []candidate
-	for value := range remembered.values {
+	for value := range remembered.files[filepath.ToSlash(file)] {
 		for from := 0; ; {
 			i := strings.Index(text[from:], value)
 			if i < 0 {
@@ -482,8 +480,12 @@ func Mask(text string) string {
 
 // Apply replaces each secret in text with "[REDACTED:<rule>:<hash>]" and
 // returns the new text with the matches, whose offsets refer to the input.
-func Apply(text string) (string, []Match) {
-	ms := Matches(text)
+func Apply(text string) (string, []Match) { return ApplyIn("", text) }
+
+// ApplyIn is Apply for the content of file: values remembered for that file
+// are replaced too.
+func ApplyIn(file, text string) (string, []Match) {
+	ms := MatchesIn(file, text)
 	if len(ms) == 0 {
 		return text, nil
 	}
@@ -571,8 +573,12 @@ func entropy(s string) float64 {
 // KeepLines is Apply that keeps every line where it was: a
 // secret that spans lines is replaced by its marker followed by the same
 // number of newlines.
-func KeepLines(text string) string {
-	ms := Matches(text)
+func KeepLines(text string) string { return KeepLinesIn("", text) }
+
+// KeepLinesIn is KeepLines for the content of file: values remembered for
+// that file are replaced too.
+func KeepLinesIn(file, text string) string {
+	ms := MatchesIn(file, text)
 	if len(ms) == 0 {
 		return text
 	}

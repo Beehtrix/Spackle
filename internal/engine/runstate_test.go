@@ -76,6 +76,16 @@ func TestVerifyRefusesARunWithoutItsOriginMark(t *testing.T) {
 	}
 }
 
+// Sandbox output that prints a secret value of the files the run was given
+// is hidden before it reaches the evidence, a report or a model.
+func TestSandboxOutputHidesTheFilesSecrets(t *testing.T) {
+	value := "Tr0ub4dor" + "&3xQz9!"
+	files := map[string]string{"app.py": `DB_PASSWORD = "` + value + `"` + "\n"}
+	if out := hideFileSecrets(files, "AssertionError: got "+value); strings.Contains(out, value) {
+		t.Fatalf("output kept the value: %q", out)
+	}
+}
+
 // A link inside the scanned directory is judged by where it leads.
 func TestWithinFollowsLinks(t *testing.T) {
 	cwd, outside := t.TempDir(), t.TempDir()

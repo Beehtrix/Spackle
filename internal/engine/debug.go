@@ -334,9 +334,8 @@ func (d *debugRun) run(ctx context.Context, purpose string, cmd []string, files 
 	return res, d.evidence[len(d.evidence)-1], nil
 }
 
-func sandboxOutput(res sandbox.Result, limit int) string {
-	out, _ := redact.Apply(strings.TrimSpace(res.Stdout + "\n" + res.Stderr))
-	return textx.Clip(out, limit)
+func sandboxOutput(res sandbox.Result, files map[string]string, limit int) string {
+	return textx.Clip(hideFileSecrets(files, strings.TrimSpace(res.Stdout+"\n"+res.Stderr)), limit)
 }
 
 func sandboxResult(res sandbox.Result) string {
@@ -541,7 +540,7 @@ func (d *debugRun) reproduce(ctx context.Context, reproCmd []string, prover *age
 			// be true. Stop before a model is asked about it.
 			return reproduction{}, fmt.Errorf("%w: no test named %q was found when running %q in the sandbox. Check the spelling of --test; it must name a test the project's own runner can select", ErrRefused, d.test, strings.Join(reproCmd, " "))
 		}
-		rep := reproduction{command: reproCmd, output: sandboxOutput(res, 4000), result: sandboxResult(res), isolation: res.Isolation, attempts: 1}
+		rep := reproduction{command: reproCmd, output: sandboxOutput(res, nil, 4000), result: sandboxResult(res), isolation: res.Isolation, attempts: 1}
 		rep.reproduced = d.stillFails(rep, res)
 		rep.passes = !rep.reproduced
 		return rep, nil
@@ -740,7 +739,7 @@ func (d *debugRun) check(rep reproduction) agent.Check {
 				return "", "", false, rerr
 			}
 			if res.ExitCode != 0 || res.TimedOut {
-				return "the patched code does not compile or parse:\n" + sandboxOutput(res, 1200), "", false, nil
+				return "the patched code does not compile or parse:\n" + sandboxOutput(res, files, 1200), "", false, nil
 			}
 			checked = append(checked, "the changed files compile")
 		}
@@ -754,9 +753,9 @@ func (d *debugRun) check(rep reproduction) agent.Check {
 		}
 		if d.stillFails(rep, res) {
 			if rep.poc != nil {
-				return "the reproduction script still shows the problem against the patched code, so the cause is still there:\n" + sandboxOutput(res, 1200), "", false, nil
+				return "the reproduction script still shows the problem against the patched code, so the cause is still there:\n" + sandboxOutput(res, files, 1200), "", false, nil
 			}
-			return fmt.Sprintf("the test %s still fails against the patched code (%s):\n%s", d.test, sandboxResult(res), sandboxOutput(res, 1200)), "", false, nil
+			return fmt.Sprintf("the test %s still fails against the patched code (%s):\n%s", d.test, sandboxResult(res), sandboxOutput(res, files, 1200)), "", false, nil
 		}
 		if rep.poc != nil {
 			checked = append(checked, "the reproduction no longer shows the problem")

@@ -184,8 +184,8 @@ func recordSandboxRun(runDir string, led *ledger.Writer, findingID string, paren
 		return 0, "", fmt.Errorf("write evidence: %w", err)
 	}
 	name := fmt.Sprintf("%02d-%s.txt", nextEvidence(runDir, findingID), purpose)
-	out, _ := redact.Apply(res.Stdout)
-	errOut, _ := redact.Apply(res.Stderr)
+	out := hideFileSecrets(spec.Files, res.Stdout)
+	errOut := hideFileSecrets(spec.Files, res.Stderr)
 	body := fmt.Sprintf("purpose: %s\nimage: %s\ncommand: %s\nisolation: %s\nexit code: %d\ntimed out: %v\n\n--- stdout ---\n%s\n--- stderr ---\n%s\n",
 		purpose, spec.Image, strings.Join(spec.Cmd, " "), res.Isolation, res.ExitCode, res.TimedOut, out, errOut)
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
@@ -376,6 +376,22 @@ func (l *lab) proveAndFix(ctx context.Context, f finding.Finding, parent int64, 
 		}
 	}
 	return f, ferr
+}
+
+// hideFileSecrets redacts sandbox output and also hides every secret value
+// of the files the run was given. A patched file holds the real values the
+// fixer restored, and a run that prints one, in a form no rule recognizes,
+// must not put it in the evidence, the report or a model prompt.
+func hideFileSecrets(files map[string]string, s string) string {
+	s, _ = redact.Apply(s)
+	for name, content := range files {
+		for _, m := range redact.MatchesIn(name, content) {
+			if v := content[m.Start:m.End]; len(v) >= 4 {
+				s = strings.ReplaceAll(s, v, redact.Marker(m.Rule, m.Hash))
+			}
+		}
+	}
+	return s
 }
 
 // pocManifest is stored next to a proof so "spackle verify" can re-run it.

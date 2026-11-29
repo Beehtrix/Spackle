@@ -58,19 +58,19 @@ func TestReportedInfraSecretsAreRedactedEverywhere(t *testing.T) {
 			t.Errorf("%s: no hardcoded-secret lead for %q; the case does not test what it should", c.rel, c.value)
 			continue
 		}
-		if out, _ := redact.Apply(c.content); strings.Contains(out, c.value) {
+		if out, _ := redact.ApplyIn(c.rel, c.content); strings.Contains(out, c.value) {
 			t.Errorf("%s: the reported value is still readable after redaction:\n%s", c.rel, out)
 		}
 	}
 }
 
-// A repository cannot hide ordinary code from the model by writing it as
-// the value of a secret-looking name: only credential-like strings are
-// registered for redaction.
+// A repository cannot hide code from the model by writing it as the value
+// of a secret-looking name: a registered value is hidden only in the file
+// it was found in, never in another.
 func TestInfraValuesCannotHideCode(t *testing.T) {
-	infraRun(t, "Dockerfile", "FROM a:1\nENV API_TOKEN=exec.Command DB_PASSWORD=admin\n")
-	code := `cmd := exec.Command("sh", "-c", userInput) // admin`
-	if out, _ := redact.Apply(code); out != code {
+	infraRun(t, "Dockerfile", "FROM a:1\nENV API_TOKEN=exec.Command(cmd) DB_PASSWORD=userInput1\n")
+	code := `cmd := exec.Command(cmd) // userInput1`
+	if out, _ := redact.ApplyIn("main.go", code); out != code {
 		t.Fatalf("ordinary code was hidden: %q", out)
 	}
 }
@@ -80,7 +80,7 @@ func TestInfraValuesCannotHideCode(t *testing.T) {
 func TestRememberSecretsCoversFilesThatAreNotSeeded(t *testing.T) {
 	_, files := writeTree(t, map[string]string{"Dockerfile": "FROM a:1\nENV DB_PASSWORD=n0tseeded0451\n"})
 	RememberSecrets(context.Background(), files)
-	if out, _ := redact.Apply("ENV DB_PASSWORD=n0tseeded0451 and later n0tseeded0451"); strings.Contains(out, "n0tseeded0451") {
+	if out, _ := redact.ApplyIn("Dockerfile", "ENV DB_PASSWORD=n0tseeded0451 and later n0tseeded0451"); strings.Contains(out, "n0tseeded0451") {
 		t.Fatalf("value not registered: %q", out)
 	}
 }

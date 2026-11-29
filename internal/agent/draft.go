@@ -124,7 +124,7 @@ func BuildFinding(root string, d Draft, origin []string) (finding.Finding, error
 		// The quote matched the redacted view of the file, so it holds
 		// markers, not values. Redacting it again keeps that true for a
 		// value the model learned some other way.
-		stored, _ := redact.Apply(quote)
+		stored, _ := redact.ApplyIn(s.File, quote)
 		flow = append(flow, finding.FlowStep{Role: role, File: s.File, Line: line, Quote: textx.Clip(stored, 400), Note: note})
 	}
 	if len(d.Flow) == 0 {
@@ -208,7 +208,7 @@ func readLines(root, rel string) ([]string, error) {
 	// as redaction markers, so a quote of such a line holds the marker and
 	// would never match the raw file. This also keeps the secret out of the
 	// stored quote.
-	text = redact.KeepLines(text)
+	text = redact.KeepLinesIn(rel, text)
 	return strings.Split(strings.TrimRight(text, "\n"), "\n"), nil
 }
 
