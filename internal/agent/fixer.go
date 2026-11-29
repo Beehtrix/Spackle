@@ -170,9 +170,22 @@ func restoreSecrets(orig, content string) (string, error) {
 func storedPatch(names []string, originals, files map[string]string) string {
 	var diff strings.Builder
 	for _, n := range names {
-		diff.WriteString(diffx.UnifiedEdit(n, redact.KeepLines(originals[n]), redact.KeepLines(files[n])))
+		diff.WriteString(diffx.UnifiedEdit(n, redact.KeepLines(originals[n]), redact.KeepLines(hideKnownSecrets(originals[n], files[n]))))
 	}
 	return diff.String()
+}
+
+// hideKnownSecrets replaces every secret value of the original file with its
+// marker wherever it appears in the new content. The model may move a
+// marker into a context no rule recognizes (a comment, a print, a renamed
+// variable), and restoreSecrets has then put the value there; the patch
+// must still not show it.
+func hideKnownSecrets(orig, content string) string {
+	for _, m := range redact.Matches(orig) {
+		value := orig[m.Start:m.End]
+		content = strings.ReplaceAll(content, value, redact.Marker(m.Rule, m.Hash)+strings.Repeat("\n", strings.Count(value, "\n")))
+	}
+	return content
 }
 
 // Fix asks the model for a patch and verifies it in the sandbox, up to

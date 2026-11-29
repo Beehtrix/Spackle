@@ -406,6 +406,25 @@ func TestVerifyFixKeepsSecretsOutOfThePatch(t *testing.T) {
 		t.Fatalf("patch:\n%s", patch)
 	}
 
+	// The model moves the marker where no rule would recognize the value:
+	// a comment, a print, a renamed variable. The written file holds the
+	// value there, but the recorded patch never does.
+	ms := redact.Matches(secretLine)
+	mk := redact.Marker(ms[0].Rule, ms[0].Hash)
+	for _, moved := range []string{
+		"LABEL = \"" + mk + "\"\n",
+		"# note: " + mk + "\n",
+		"print('" + mk + "')\n",
+	} {
+		problem, _, patch = run(t, map[string]string{"app.py": redact.KeepLines(secretLine) + moved + fixedSearch})
+		if problem != "" {
+			t.Fatalf("problem = %q", problem)
+		}
+		if strings.Contains(patch, value) {
+			t.Fatalf("the patch shows the value moved to %q:\n%s", moved, patch)
+		}
+	}
+
 	// A marker that stands for nothing in the file is refused.
 	problem, _, _ = run(t, map[string]string{"app.py": "TOKEN = \"[REDACTED:generic-secret:0000beef]\"\n" + fixedSearch})
 	if !strings.Contains(problem, "redaction marker") {
@@ -433,6 +452,23 @@ func TestFixRetryKeepsTheRejectionInAnEnvelope(t *testing.T) {
 	}
 	if before := second[:open]; strings.Contains(before, "JSON") && strings.Contains(before, "decode") {
 		t.Fatalf("rejection text appears before the envelope:\n%s", second)
+	}
+}
+
+// A multi-line secret in a CRLF file is written back as it was, without
+// extra lines, when the model kept its marker.
+func TestRestoreSecretsKeepsAMultiLineKeyInACRLFFile(t *testing.T) {
+	key := "-----BEGIN RSA PRIVATE KEY-----\r\nMIIBOgIBAAJBAK" + "xyz\r\nabc\r\n-----END RSA PRIVATE KEY-----"
+	orig := "KEY = \"\"\"" + key + "\"\"\"\r\nx = 1\r\n"
+	view := strings.ReplaceAll(redact.KeepLines(orig), "\r\n", "\n")
+	content := strings.Replace(view, "x = 1", "x = 2", 1)
+	content = strings.ReplaceAll(content, "\n", "\r\n")
+	got, err := restoreSecrets(orig, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(orig, "x = 1", "x = 2", 1); got != want {
+		t.Fatalf("restored:\n%q\nwant:\n%q", got, want)
 	}
 }
 
