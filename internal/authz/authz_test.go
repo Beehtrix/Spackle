@@ -166,6 +166,16 @@ func TestPermitsPaths(t *testing.T) {
 		{"dot segment with trailing space", []string{"/api"}, "/api/..%20/admin", false},
 		{"dot segment with NUL", []string{"/api"}, "/api/..%00/admin", false},
 		{"parameters on a name are fine", []string{"/api"}, "/api/v1;version=2/x", true},
+		{"double-encoded semicolon", []string{"/api"}, "/api/..%253b/admin", false},
+		{"double-encoded NUL", []string{"/api"}, "/api/..%2500/admin", false},
+		{"double-encoded space", []string{"/api"}, "/api/..%2520/admin", false},
+		{"dot segment with a control character", []string{"/api"}, "/api/..%01/admin", false},
+		{"dot segment with DEL", []string{"/api"}, "/api/..%7f/admin", false},
+		{"dot segment with leading space", []string{"/api"}, "/api/%20../admin", false},
+		{"dot segment with leading tab", []string{"/api"}, "/api/%09../admin", false},
+		{"overlong UTF-8 dots", []string{"/api"}, "/api/%c0%ae%c0%ae/admin", false},
+		{"fullwidth dots", []string{"/api"}, "/api/%ef%bc%8e%ef%bc%8e/admin", false},
+		{"a real non-ASCII name is fine", []string{"/api"}, "/api/caf%c3%a9", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

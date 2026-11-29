@@ -8,10 +8,12 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 
@@ -331,23 +333,29 @@ func requestPath(u *url.URL) (string, error) {
 	if strings.Contains(p, `\`) {
 		return refuse("it holds a backslash")
 	}
-	// Still encoded after one decode means it was encoded twice.
-	low := strings.ToLower(p)
-	if strings.Contains(low, "%2e") || strings.Contains(low, "%2f") || strings.Contains(low, "%5c") {
-		return refuse("it holds a doubly encoded dot, slash or backslash")
+	// Still encoded after one decode means it was encoded twice, and a
+	// server that decodes twice sees whatever it stands for: a dot, a
+	// slash, a semicolon, a NUL. Any percent sequence left is refused.
+	if doublyEncoded.MatchString(p) {
+		return refuse("it holds a doubly encoded character")
 	}
-	// Some servers drop a segment's parameters (";jsessionid=..."), a NUL
-	// byte or trailing white space before resolving dot segments, so
-	// "/app/..;/admin" reaches "/admin". path.Clean keeps such a segment as
-	// a name. A dot segment with anything attached is refused.
+	if !utf8.ValidString(p) {
+		return refuse("it is not valid UTF-8 (an overlong encoding can stand for a dot)")
+	}
+	// Some servers drop a segment's parameters (";jsessionid=..."), control
+	// characters or white space before resolving dot segments, or fold
+	// look-alike dots to ".", so "/app/..;/admin" reaches "/admin".
+	// path.Clean keeps such a segment as a name. A dot segment with
+	// anything attached, or made of look-alike dots, is refused.
 	for _, seg := range strings.Split(p, "/") {
 		if strings.ContainsRune(seg, 0) {
 			return refuse("it holds a NUL byte")
 		}
 		base, _, _ := strings.Cut(seg, ";")
-		base = strings.TrimRight(base, " \t\r\n\v\f")
+		base = strings.TrimFunc(base, func(r rune) bool { return r <= 0x20 || r == 0x7f })
+		base = lookAlikeDots.Replace(base)
 		if (base == "." || base == "..") && base != seg {
-			return refuse("a dot segment carries parameters or white space")
+			return refuse("a dot segment carries parameters, control characters, white space or look-alike dots")
 		}
 	}
 	c := path.Clean(p)
@@ -356,6 +364,13 @@ func requestPath(u *url.URL) (string, error) {
 	}
 	return c, nil
 }
+
+var (
+	doublyEncoded = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+	// lookAlikeDots are characters a normalizing server may fold to ".":
+	// the fullwidth full stop, the one dot leader and the small full stop.
+	lookAlikeDots = strings.NewReplacer("．", ".", "․", ".", "﹒", ".")
+)
 
 func underPrefix(p string, prefixes []string) bool {
 	for _, pre := range prefixes {
