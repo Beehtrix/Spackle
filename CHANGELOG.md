@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
+Upgrading from 0.2.0: these changes can turn a passing job into a failing one, or change what a run reads.
+
+- `spackle verify` refuses a run made before this release, or one copied from another machine or user: scan again and verify the new run.
+- A runs folder is not read when git cannot read the repository around it, including one owned by another account.
+- A repository whose own git configuration uses `includeIf`, or names a program for `core.fsmonitor`, is scanned as a plain directory.
+
 ### Changed
 
 - `spackle verify` runs the stored proofs of a run only if this user made it on this machine. Each run now gets an `origin` file, an HMAC of its id under a key Spackle keeps in your configuration directory (`spackle/run-key` under `%AppData%`, `~/.config` or `~/Library/Application Support`). A run folder that arrived any other way, or one made before this release, is refused: scan again and verify the new run. The scanned directory must be the current directory or inside it once symbolic links and junctions are resolved.
@@ -205,6 +213,7 @@ The first release.
 - A target directory that sits inside an unrelated git repository is no longer treated as part of it: fix branches are created only when the fixed files are tracked, and the recorded commit only when the target has tracked files.
 - `git show` is called with text conversion and external diff disabled, so a repository's own git configuration cannot run a program when history is read.
 
-[Unreleased]: https://github.com/TMHSDigital/Spackle/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/Spackle/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/TMHSDigital/Spackle/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/TMHSDigital/Spackle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/TMHSDigital/Spackle/releases/tag/v0.1.0
