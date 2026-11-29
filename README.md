@@ -1,8 +1,8 @@
+<div align="center">
+
 <img src="docs/assets/wordmark.svg" alt="spackle: Find it. Prove it. Explain it. Fix it." width="420"/>
 
-Agentic security and debugging that finds real flaws, proves them, explains how they would be exploited, and fixes them.
-
-Point it at your own code, your own running application, or your own infrastructure files. It reports what is wrong, shows the evidence, says how sure it is, and hands you a checked patch. Built for developers, AppSec engineers and small security teams testing systems they own or are authorized to test.
+<p><strong>Agentic security and debugging that finds real flaws, proves them, explains how they would be exploited, and fixes them.</strong></p>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/TMHSDigital/Spackle/ci.yml?branch=main&label=ci)](https://github.com/TMHSDigital/Spackle/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/TMHSDigital/Spackle?label=release)](https://github.com/TMHSDigital/Spackle/releases)
@@ -11,6 +11,10 @@ Point it at your own code, your own running application, or your own infrastruct
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **[Website](https://tmhsdigital.github.io/Spackle/)** · [Quick start](#quick-start) · [How it works](#how-it-works) · [Findings](#anatomy-of-a-finding) · [Running targets](#running-target-mode) · [CI](#ci) · [MCP](#mcp) · [Configuration](#configuration) · [Changelog](CHANGELOG.md)
+
+</div>
+
+Point it at your own code, your own running application, or your own infrastructure files. It reports what is wrong, shows the evidence, says how sure it is, and hands you a checked patch. Built for developers, AppSec engineers and small security teams testing systems they own or are authorized to test.
 
 > [!IMPORTANT]
 > **Authorized use only.** Point Spackle at systems you own or have explicit written permission to test. Testing someone else's system without consent is not security work and may be a crime. You are responsible for complying with the laws that apply to you.
