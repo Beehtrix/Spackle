@@ -61,7 +61,7 @@ var (
 	dockerPrivilegedRe = regexp.MustCompile(`(?:^|\s)--privileged\b`)
 	dockerChmodRe      = regexp.MustCompile(`\bchmod\s+(?:-[A-Za-z]+\s+)*0?777\b`)
 	dockerRemoteRe     = regexp.MustCompile(`(?i)\bhttps?://`)
-	dockerEnvPairRe    = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S*)`)
+	dockerEnvPairRe    = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)=("(?:[^"\\]|\\.)*"|'[^']*'|\S*)`)
 )
 
 // dockerInstr is one logical instruction with its continuation lines joined.

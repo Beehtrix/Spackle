@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 // Match is one secret found in a text. It deliberately has no field for the
@@ -344,7 +345,7 @@ func scan(text string, redaction bool) []Match {
 // removes it wherever it appears afterwards in this process, whatever its
 // context. Reporting (Scan) does not use the list.
 
-const maxRemembered = 4096
+const maxRemembered = 65536
 
 var remembered struct {
 	sync.RWMutex
@@ -355,17 +356,46 @@ var remembered struct {
 // KeepLines and Matches redact it everywhere. Values under 4 bytes are
 // ignored: they would match too much ordinary text.
 func Remember(value string) {
-	if len(value) < 4 {
-		return
-	}
+	// The value as the check decoded it may not appear byte for byte in
+	// the file (a multi-line YAML scalar, a Dockerfile continuation, an
+	// escaped quote), so its pieces are remembered too. Only strings that
+	// look like credentials are kept: a scanned repository must not be
+	// able to hide ordinary code ("exec.Command", "admin") from the model
+	// by writing it as the value of a secret-looking name.
+	pieces := strings.FieldsFunc(value, func(r rune) bool {
+		return unicode.IsSpace(r) || r == '"' || r == '\'' || r == '\\' || r == '`'
+	})
 	remembered.Lock()
 	defer remembered.Unlock()
 	if remembered.values == nil {
 		remembered.values = map[string]bool{}
 	}
-	if len(remembered.values) < maxRemembered {
-		remembered.values[value] = true
+	for _, v := range append([]string{value}, pieces...) {
+		if !rememberable(v) {
+			continue
+		}
+		if len(remembered.values) >= maxRemembered {
+			// Full: start over rather than stop remembering. The oldest
+			// values belong to scans that are over.
+			remembered.values = map[string]bool{}
+		}
+		remembered.values[v] = true
 	}
+}
+
+// dottedIdentifier is code such as exec.Command or os.Getenv.
+var dottedIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$`)
+
+// rememberable reports whether v looks like a credential rather than a
+// word or a name in code: at least 8 bytes, no white space, holding a digit
+// or a symbol, and not a dotted identifier.
+func rememberable(v string) bool {
+	if len(v) < 8 || strings.IndexFunc(v, unicode.IsSpace) >= 0 || dottedIdentifier.MatchString(v) {
+		return false
+	}
+	return strings.IndexFunc(v, func(r rune) bool {
+		return unicode.IsDigit(r) || !(unicode.IsLetter(r) || r == '_' || r == '.' || r == '-')
+	}) >= 0
 }
 
 // rememberedMatches finds every occurrence of a remembered value in text

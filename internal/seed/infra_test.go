@@ -45,6 +45,8 @@ func TestReportedInfraSecretsAreRedactedEverywhere(t *testing.T) {
 		{"deploy.yaml", "apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  containers:\n  - name: c\n    image: a:1\n    env:\n    - {name: DB_PASSWORD, value: fl0wmapv4l}\n", "fl0wmapv4l"},
 		{"deploy.yaml", "apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  containers:\n  - name: c\n    image: a:1\n    env:\n    - value: v4lu3f1rst\n      name: DB_PASSWORD\n", "v4lu3f1rst"},
 		{"main.tf", "resource \"x\" \"y\" {\n  password = \"ab\\\"cd3sc\"\n}\n", "ab\\\"cd3sc"},
+		{"Dockerfile", "FROM a:1\nENV DB_PASSWORD=\"esc\\\"VAL0451\"\n", "VAL0451x"[:7]},
+		{"deploy.yaml", "apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  containers:\n  - name: c\n    image: a:1\n    env:\n    - name: DB_PASSWORD\n      value: |\n        l1nepart0ne\n        l1neparttw0\n", "l1neparttw0"},
 	}
 	for _, c := range cases {
 		leads := infraRun(t, c.rel, c.content)
@@ -59,6 +61,27 @@ func TestReportedInfraSecretsAreRedactedEverywhere(t *testing.T) {
 		if out, _ := redact.Apply(c.content); strings.Contains(out, c.value) {
 			t.Errorf("%s: the reported value is still readable after redaction:\n%s", c.rel, out)
 		}
+	}
+}
+
+// A repository cannot hide ordinary code from the model by writing it as
+// the value of a secret-looking name: only credential-like strings are
+// registered for redaction.
+func TestInfraValuesCannotHideCode(t *testing.T) {
+	infraRun(t, "Dockerfile", "FROM a:1\nENV API_TOKEN=exec.Command DB_PASSWORD=admin\n")
+	code := `cmd := exec.Command("sh", "-c", userInput) // admin`
+	if out, _ := redact.Apply(code); out != code {
+		t.Fatalf("ordinary code was hidden: %q", out)
+	}
+}
+
+// Files that a diff scan or debug mode does not seed are still checked
+// for credentials to register.
+func TestRememberSecretsCoversFilesThatAreNotSeeded(t *testing.T) {
+	_, files := writeTree(t, map[string]string{"Dockerfile": "FROM a:1\nENV DB_PASSWORD=n0tseeded0451\n"})
+	RememberSecrets(context.Background(), files)
+	if out, _ := redact.Apply("ENV DB_PASSWORD=n0tseeded0451 and later n0tseeded0451"); strings.Contains(out, "n0tseeded0451") {
+		t.Fatalf("value not registered: %q", out)
 	}
 }
 

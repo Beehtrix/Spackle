@@ -291,6 +291,12 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	say("Running %d seeders", len(seeders))
 	// A diff scan seeds only the changed files, so leads elsewhere neither
 	// cost a read nor count against a seeder's lead cap.
+	if changed != nil {
+		// A diff scan seeds only the changed files, but the model may read
+		// any file: credentials in the others are registered for
+		// redaction too.
+		seed.RememberSecrets(ctx, m.Files)
+	}
 	leads, statuses, leftOut, outside := seed.RunAllScoped(ctx, seeders, root, m.Files, texts, changed, keep)
 	// Seeders run side by side, and a credential one of them found by
 	// structure is redacted everywhere only from then on. Redacting the

@@ -12,6 +12,15 @@ import (
 // Terraform and GitHub workflows. Each kind lives in its own file.
 type infraSeeder struct{}
 
+// RememberSecrets runs the infrastructure checks over files only so the
+// credentials they find are registered for redaction (see redact.Remember),
+// and drops the leads. Modes that read files without seeding them all
+// (debug mode, a diff scan) call it first, so a credential in a file that
+// is not seeded is still hidden when the model reads that file.
+func RememberSecrets(ctx context.Context, files []walk.File) {
+	_, _ = infraSeeder{}.Run(ctx, "", files)
+}
+
 func (infraSeeder) Name() string { return "builtin-infra" }
 
 func (infraSeeder) Available() (bool, string) { return true, "" }

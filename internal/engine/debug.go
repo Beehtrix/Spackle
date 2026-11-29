@@ -24,6 +24,7 @@ import (
 	"github.com/TMHSDigital/spackle/internal/mapper"
 	"github.com/TMHSDigital/spackle/internal/redact"
 	"github.com/TMHSDigital/spackle/internal/sandbox"
+	"github.com/TMHSDigital/spackle/internal/seed"
 	"github.com/TMHSDigital/spackle/internal/target"
 	"github.com/TMHSDigital/spackle/internal/textx"
 	"github.com/TMHSDigital/spackle/internal/walk"
@@ -139,6 +140,9 @@ func Debug(ctx context.Context, opts DebugOptions) (_ Result, err error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
 	}
+	// Debug mode runs no seeders, but its agents read files: credentials
+	// the infrastructure checks find are registered for redaction first.
+	seed.RememberSecrets(ctx, m.Files)
 	lang := m.Tests.Language
 	proofLang, supported := proglang.Lookup(lang)
 	if !supported {
