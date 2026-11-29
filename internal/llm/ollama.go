@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/TMHSDigital/spackle/internal/textx"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/TMHSDigital/spackle/internal/textx"
 )
 
 const ollamaDefaultBase = "http://127.0.0.1:11434"
