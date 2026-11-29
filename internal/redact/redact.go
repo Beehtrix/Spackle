@@ -73,10 +73,10 @@ func notReference(v string) bool {
 	return true
 }
 
-// credentialLike keeps a value that holds a digit or is long: tokens do,
+// lettersAndDigits keeps a value that holds both letters and digits: tokens
 // English words do not.
-func credentialLike(v string) bool {
-	return len(v) >= 20 || strings.ContainsAny(v, "0123456789")
+func lettersAndDigits(v string) bool {
+	return strings.ContainsAny(v, "0123456789") && strings.IndexFunc(v, unicode.IsLetter) >= 0
 }
 
 // configNames are the names the infrastructure seeders treat as holding a
@@ -173,14 +173,25 @@ var rules = []rule{
 	{
 		// An HTTP Authorization value: a header line, a git extraheader,
 		// or the same written as an assignment. The scheme stays readable.
+		// With a scheme, the value after it is the credential, whatever it
+		// looks like. The separator may be followed by the opening of a
+		// map, list, template or prefixed string, or an escaped quote.
 		name: "authorization-header",
 		any:  []string{"authorization"}, fold: true,
-		re:     regexp.MustCompile(`(?i)\bauthorization["'\]]*\s*(?:=>|[:=,])\s*["']?(?:(?:basic|bearer|token|digest|bot|apikey|api-key|ssws|negotiate|aws4-hmac-sha256)\s+)?([A-Za-z0-9._~+/=-]{8,})`),
+		re:     regexp.MustCompile(`(?i)\bauthorization\\?["'\]]*\s*(?:=>|[:=,])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?\s*(?:basic|bearer|token|digest|bot|apikey|api-key|ssws|negotiate|aws4-hmac-sha256|hmac-sha256|splunk|geniekey|sharedkey|oauth|mac)\s+([A-Za-z0-9._~+/=:-]{8,})`),
 		groups: []int{1},
-		// Without a scheme a value is a credential only if it looks like
-		// one, so "Authorization: required" in prose is left alone.
-		keep:       credentialLike,
-		redactKeep: credentialLike,
+	},
+	{
+		// Without a scheme, a value counts only if it holds letters and
+		// digits, so "Authorization: required" in prose and
+		// "authorization = self.get_header()" in code are left alone. A
+		// comma separates only when a string follows it.
+		name: "authorization-value",
+		any:  []string{"authorization"}, fold: true,
+		re:         regexp.MustCompile(`(?i)\bauthorization\\?["'\]]*\s*(?:=>|[:=]|,\s*[fb]?\\?["'` + "`" + `])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?([A-Za-z0-9._~+/=-]{8,})`),
+		groups:     []int{1},
+		keep:       lettersAndDigits,
+		redactKeep: lettersAndDigits,
 	},
 	{
 		name:       "basic-auth-url",

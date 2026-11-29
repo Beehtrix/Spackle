@@ -59,7 +59,7 @@ func TestRulesSortedAndComplete(t *testing.T) {
 		t.Fatalf("Rules() is not sorted: %v", got)
 	}
 	want := []string{
-		"anthropic-key", "authorization-header", "aws-access-key-id", "aws-secret-access-key", "basic-auth-url",
+		"anthropic-key", "authorization-header", "authorization-value", "aws-access-key-id", "aws-secret-access-key", "basic-auth-url",
 		"generic-secret", "github-token", "gitlab-token", "google-api-key", "jwt",
 		"openai-key", "private-key-block", "slack-token", "slack-webhook", "stripe-key",
 	}
@@ -318,13 +318,31 @@ func TestPGPKeysAndAuthorizationValues(t *testing.T) {
 		`'Authorization' => 'Bearer ` + token + `'`,
 		`Authorization: Bot ` + token,
 		`Authorization: ` + token,
+		`http.Header{"Authorization": {"Bearer ` + token + `"}}`,
+		`req.Header["Authorization"] = []string{"Bearer ` + token + `"}`,
+		"headers: { Authorization: `Bearer " + token + "` }",
+		`{"Authorization": f"Bearer ` + token + `"}`,
+		`"{\"Authorization\": \"Bearer ` + token + `\"}"`,
+		`Authorization: Splunk ` + token,
+		`Authorization: Bearer ` + "OnlyLettersHereAbc",
 	} {
+		if strings.HasSuffix(text, "OnlyLettersHereAbc") {
+			if out, _ := Apply(text); strings.Contains(out, "OnlyLettersHereAbc") {
+				t.Errorf("Apply(%q) = %q: a token after a scheme is redacted whatever it looks like", text, out)
+			}
+			continue
+		}
 		out, ms := Apply(text)
 		if len(ms) != 1 || strings.Contains(out, token) || !strings.Contains(out, "[REDACTED:") {
 			t.Errorf("Apply(%q) = %q, %+v", text, out, ms)
 		}
 	}
-	for _, prose := range []string{"Authorization: Bearer", "authorization: required", "Authorization: optional, see below"} {
+	for _, prose := range []string{
+		"Authorization: Bearer", "authorization: required", "Authorization: optional, see below",
+		"authorization: required_for_all_users", "authorization = self.get_authorization_header()",
+		"authorization: process.env.AUTH_TOKEN", "authorization=AuthorizationMiddleware",
+		"The authorization, 2024-01-01 release notes",
+	} {
 		if ms := Matches(prose); len(ms) != 0 {
 			t.Errorf("%q matched: %+v", prose, ms)
 		}
@@ -383,6 +401,7 @@ func TestRuleGatesNeverHideAMatch(t *testing.T) {
 		"basic-auth-url":        "postgres://app:" + "s3cr3t-Pa55w0rd" + "@db.internal/app",
 		"generic-secret":        "Client-Secret: \"" + "q9Zr7Lm2Xv8Tn4Kd" + "\"",
 		"authorization-header":  "Authorization: Basic " + "eC1hY2Nlc3MtdG9rZW46b3BhcXVl",
+		"authorization-value":   "Authorization: " + "eC1hY2Nlc3MtdG9rZW46b3BhcXVl0451",
 		"config-env-secret":     "ENV APP_PASSWORD=" + "hunter22",
 		"config-k8s-secret":     "- name: DB_PASSWORD\n  value: " + "hunter22",
 		"config-short-secret":   `password = "` + "abc1" + `"`,
