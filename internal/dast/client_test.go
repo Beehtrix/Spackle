@@ -436,6 +436,13 @@ func TestExchangeRedaction(t *testing.T) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="api"`)
 		w.Header().Set("Location", "/cb?access_token=opaque-loc-0451&state=s1")
 		w.Header().Set("Refresh", "0; url=/home?sid=opaque-ref-0451")
+		w.Header().Set("Content-Location", "/reset/"+"ghp_"+"0451abcdefghijklmnopqrstuvwxyzABCDEFGHIJ")
+		w.Header().Set("Link", "</cb#id_token=opaque-frag-0451&x=1>; rel=next")
+		w.Header().Set("Access-Control-Allow-Origin", "https://app.example.test")
+		w.Header().Set("Public-Key-Pins", `pin-sha256="abc"`)
+		for _, h := range []string{"X-Pwd", "X-Pass", "X-Pin", "X-Nonce", "X-Hmac", "X-Mfa-Code"} {
+			w.Header().Set(h, "opaque-"+h+"-0451")
+		}
 		for _, h := range []string{"X-Access-Key", "X-Credential", "X-Bearer", "X-Csrf", "X-Xsrf", "X-Jwt", "X-Sid", "X-Ticket", "X-Passwd", "X-Request-Signature", "X-Key", "X-Otp"} {
 			w.Header().Set(h, "opaque-"+h+"-0451")
 		}
@@ -480,6 +487,13 @@ func TestExchangeRedaction(t *testing.T) {
 	}
 	if loc := ex.RespHeaders["Location"]; !strings.Contains(loc, "/cb?access_token=") || !strings.Contains(loc, "state=") {
 		t.Errorf("Location = %q, want the path and parameter names kept", loc)
+	}
+	// Headers that describe the response, not a credential, stay readable.
+	if ex.RespHeaders["Access-Control-Allow-Origin"] != "https://app.example.test" {
+		t.Errorf("CORS header masked: %q", ex.RespHeaders["Access-Control-Allow-Origin"])
+	}
+	if r := ex.RespHeaders["Refresh"]; !strings.HasPrefix(r, "0; url=/home?sid=") {
+		t.Errorf("Refresh = %q, want the delay and URL kept", r)
 	}
 	if ex.RespHeaders["Www-Authenticate"] != `Bearer realm="api"` {
 		t.Fatalf("WWW-Authenticate = %q, want it kept", ex.RespHeaders["Www-Authenticate"])

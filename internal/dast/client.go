@@ -475,11 +475,21 @@ func transportHeader(name string) bool {
 // credentialHeader reports request headers whose value is a credential.
 func credentialHeader(name string) bool {
 	low := strings.ToLower(name)
+	// Long fragments are matched anywhere in the name.
 	for _, part := range []string{
 		"authorization", "cookie", "api-key", "apikey", "token", "secret", "password", "passwd", "session", "auth",
-		"key", "credential", "bearer", "csrf", "xsrf", "jwt", "sid", "ticket", "signature", "otp", "access",
+		"credential", "bearer", "csrf", "xsrf", "ticket", "signature", "passcode",
 	} {
 		if strings.Contains(low, part) {
+			return true
+		}
+	}
+	// Short ones only as a whole word of the name, so X-Sid and X-Api-Key
+	// match but Access-Control-Allow-Origin, Public-Key-Pins and X-Inside
+	// stay readable.
+	for _, word := range strings.FieldsFunc(low, func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
+		switch word {
+		case "key", "sid", "jwt", "otp", "pin", "pwd", "pass", "mfa", "hmac", "nonce", "code":
 			return true
 		}
 	}
@@ -522,7 +532,7 @@ func maskResponseHeaders(h http.Header) map[string]string {
 		if urlHeader(name) {
 			// A redirect can carry a token in its query (an OAuth code,
 			// an access_token). The names stay, the values do not.
-			out[name] = queryValues.ReplaceAllString(strings.ToValidUTF8(strings.Join(values, ", "), "�"), "${1}"+masked)
+			out[name] = redacted(maskURLValues(name, strings.ToValidUTF8(strings.Join(values, ", "), "�")))
 			continue
 		}
 		out[name] = redacted(strings.ToValidUTF8(strings.Join(values, ", "), "\uFFFD"))
@@ -542,7 +552,21 @@ func urlHeader(name string) bool {
 
 // queryValues matches the value of each query parameter in a URL: what
 // follows "?name=" or "&name=" up to the next separator.
-var queryValues = regexp.MustCompile(`([?&;][^=&;#\s"'<>]*=)[^&;#\s"'<>]*`)
+var queryValues = regexp.MustCompile(`([?&;#][^=&;#\s"'<>]*=)[^&;#\s"'<>]*`)
+
+// maskURLValues masks the parameter values of the URLs in a header value,
+// in the query, the fragment (an implicit OAuth grant puts the token
+// there) and path parameters. Refresh starts with a delay and "; url=",
+// which is not a parameter of the URL, so only the part after it is masked.
+func maskURLValues(name, v string) string {
+	if http.CanonicalHeaderKey(name) == "Refresh" {
+		if i := strings.Index(strings.ToLower(v), "url="); i >= 0 {
+			return v[:i+4] + queryValues.ReplaceAllString(v[i+4:], "${1}"+masked)
+		}
+		return v
+	}
+	return queryValues.ReplaceAllString(v, "${1}"+masked)
+}
 
 // challengeHeader reports whether a response header only describes how to
 // authenticate, so its value is kept readable for the model.
