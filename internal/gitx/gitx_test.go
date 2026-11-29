@@ -166,6 +166,26 @@ func TestIncludesAndBooleanFsmonitor(t *testing.T) {
 	}
 }
 
+// A boolean core.fsmonitor in .git/config does not hide a program set for
+// the same key in an included file or in the worktree config.
+func TestFsmonitorProgramBehindABooleanIsRefused(t *testing.T) {
+	ctx := context.Background()
+	dir := newRepo(t)
+	git(t, dir, "config", "core.fsmonitor", "true")
+	extra := filepath.Join(t.TempDir(), "extra.gitconfig")
+	writeFile(t, filepath.Dir(extra), "extra.gitconfig", "[core]\n\tfsmonitor = touch ran\n")
+	git(t, dir, "config", "include.path", filepath.ToSlash(extra))
+	if err := checkLocalConfig(ctx, dir, true); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("a program in an included file was not refused: %v", err)
+	}
+	git(t, dir, "config", "--unset", "include.path")
+	git(t, dir, "config", "extensions.worktreeConfig", "true")
+	git(t, dir, "config", "--worktree", "core.fsmonitor", "touch ran")
+	if err := checkLocalConfig(ctx, dir, true); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("a program in the worktree config was not refused: %v", err)
+	}
+}
+
 func TestHeadSHAOutsideRepo(t *testing.T) {
 	if !Available() {
 		t.Skip("git is not installed")

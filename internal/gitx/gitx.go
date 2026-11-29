@@ -162,10 +162,12 @@ func checkLocalConfig(ctx context.Context, dir string, network bool) error {
 	return nil
 }
 
-// boolConfig reports whether every local and worktree value of key is a
-// git boolean. Reading a value runs nothing.
+// boolConfig reports whether every value of key that git would read in dir
+// is a git boolean: every scope, the worktree config, and included files.
+// A scope flag would skip includes and the worktree config. Reading a
+// value runs nothing.
 func boolConfig(ctx context.Context, dir, key string) bool {
-	cmd := exec.CommandContext(ctx, "git", "config", "--get-all", "--local", key) //nolint:gosec // fixed program and arguments
+	cmd := exec.CommandContext(ctx, "git", "config", "--includes", "--get-all", key) //nolint:gosec // fixed program and arguments
 	cmd.Dir = dir
 	cmd.Env = baseEnv()
 	out, err := cmd.Output()
