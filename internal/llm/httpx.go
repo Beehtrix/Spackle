@@ -81,7 +81,9 @@ func doOnce(ctx context.Context, client *http.Client, provider, method, url stri
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, rd)
 	if err != nil {
-		return fmt.Errorf("build %s request: %w", provider, err)
+		// The parse error quotes the whole URL, query included, and a key
+		// may be in the query. It is not repeated.
+		return fmt.Errorf("build %s request: the endpoint URL is not valid; check base_url (it must be an absolute http or https URL)", provider)
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")

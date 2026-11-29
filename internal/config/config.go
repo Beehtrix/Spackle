@@ -6,6 +6,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"slices"
 	"sort"
@@ -537,6 +538,16 @@ func (c Config) ForStage(stage string) Model {
 	return m
 }
 
+// validEndpoint reports whether s is an absolute http or https URL with a
+// host, and holds no white space or control character.
+func validEndpoint(s string) bool {
+	if strings.IndexFunc(s, func(r rune) bool { return r <= 0x20 || r == 0x7f }) >= 0 {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
 // Validate checks the configuration and reports every problem at once.
 func (c Config) Validate() error {
 	var errs []error
@@ -560,6 +571,10 @@ func (c Config) Validate() error {
 		}
 		if m.Model == "" {
 			add("%s has a provider but no model name", where)
+		}
+		if m.BaseURL != "" && !validEndpoint(m.BaseURL) {
+			// The value is not repeated: a key may have been put in it.
+			add("%s base_url is not an absolute http or https URL with a host and no spaces or control characters", where)
 		}
 		if strings.ContainsAny(m.APIKeyEnv, " =\t") || looksLikeKey(m.APIKeyEnv) {
 			add("%s api_key_env must be the NAME of an environment variable, not a key. Put the key in the environment and name the variable here", where)

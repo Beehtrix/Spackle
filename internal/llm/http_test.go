@@ -293,6 +293,17 @@ func TestDoJSONDoesNotRetryAnOfflineRefusal(t *testing.T) {
 	}
 }
 
+// A URL that cannot be turned into a request is not repeated in the error,
+// since a key may sit in its query.
+func TestABadEndpointURLIsNotRepeated(t *testing.T) {
+	for _, u := range []string{"127.0.0.1:1/v1?api-key=k3y-0451", "https://h/v1?api-key=k3y-0451\x7f"} {
+		err := doOnce(context.Background(), http.DefaultClient, "p", http.MethodPost, u, nil, nil, nil)
+		if err == nil || strings.Contains(err.Error(), "k3y-0451") {
+			t.Errorf("doOnce(%q) err = %v", u, err)
+		}
+	}
+}
+
 func TestScrubURLError(t *testing.T) {
 	tests := []struct {
 		name string
