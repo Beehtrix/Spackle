@@ -72,6 +72,12 @@ func notReference(v string) bool {
 	return true
 }
 
+// credentialLike keeps a value that holds a digit or is long: tokens do,
+// English words do not.
+func credentialLike(v string) bool {
+	return len(v) >= 20 || strings.ContainsAny(v, "0123456789")
+}
+
 // configNames are the names the infrastructure seeders treat as holding a
 // credential (seed.secretName).
 const configNames = `password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential`
@@ -168,8 +174,12 @@ var rules = []rule{
 		// or the same written as an assignment. The scheme stays readable.
 		name: "authorization-header",
 		any:  []string{"authorization"}, fold: true,
-		re:     regexp.MustCompile(`(?i)\bauthorization["'\]]*\s*[:=]\s*["']?(?:basic|bearer|token|digest)\s+([A-Za-z0-9._~+/=-]{8,})`),
+		re:     regexp.MustCompile(`(?i)\bauthorization["'\]]*\s*(?:=>|[:=,])\s*["']?(?:(?:basic|bearer|token|digest|bot|apikey|api-key|ssws|negotiate|aws4-hmac-sha256)\s+)?([A-Za-z0-9._~+/=-]{8,})`),
 		groups: []int{1},
+		// Without a scheme a value is a credential only if it looks like
+		// one, so "Authorization: required" in prose is left alone.
+		keep:       credentialLike,
+		redactKeep: credentialLike,
 	},
 	{
 		name:       "basic-auth-url",

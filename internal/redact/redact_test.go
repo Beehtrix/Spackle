@@ -313,14 +313,21 @@ func TestPGPKeysAndAuthorizationValues(t *testing.T) {
 		"Authorization: Basic " + token,
 		"\textraheader = AUTHORIZATION: basic " + token,
 		`headers["Authorization"] = "Bearer ` + token + `"`,
+		`req.Header.Set("Authorization", "Bearer ` + token + `")`,
+		`xhr.setRequestHeader('Authorization', 'Bearer ` + token + `')`,
+		`'Authorization' => 'Bearer ` + token + `'`,
+		`Authorization: Bot ` + token,
+		`Authorization: ` + token,
 	} {
 		out, ms := Apply(text)
-		if len(ms) != 1 || strings.Contains(out, token) || !strings.Contains(strings.ToLower(out), "basic") && !strings.Contains(out, "Bearer") {
+		if len(ms) != 1 || strings.Contains(out, token) || !strings.Contains(out, "[REDACTED:") {
 			t.Errorf("Apply(%q) = %q, %+v", text, out, ms)
 		}
 	}
-	if ms := Scan("Authorization: Bearer"); len(ms) != 0 {
-		t.Errorf("a scheme without a credential matched: %+v", ms)
+	for _, prose := range []string{"Authorization: Bearer", "authorization: required", "Authorization: optional, see below"} {
+		if ms := Matches(prose); len(ms) != 0 {
+			t.Errorf("%q matched: %+v", prose, ms)
+		}
 	}
 }
 
