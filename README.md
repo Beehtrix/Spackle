@@ -89,13 +89,12 @@ Before a paid run Spackle prints an estimate and the hard caps, and waits for a 
 
 | Property | In practice |
 | :--- | :--- |
-| **Proof, not a hunch** | A finding is demonstrated by a proof of concept run in a sandbox, or by the recorded request and response for a running target. When nothing was run, the finding says so. |
+| **Proof, not a hunch** | A finding is `demonstrated` only by a proof of concept run in a sandbox, or by the recorded request and response for a running target. Otherwise it is `high` or `plausible`, with the reason, and a separate reviewer tries to refute it first. |
 | **The attacker's view** | Each finding gives preconditions, the attack step by step, what it chains into and the blast radius, written for the person who has to decide what to fix first. |
 | **Fix and verify** | The fixer writes the smallest patch. It is accepted only if the changed files still compile, the proof stops working, and a passing test suite still passes. |
 | **Runs offline** | Ollama and any local OpenAI-compatible server are first-class. `--offline` refuses every connection that would leave the machine. |
 | **No listening ports** | Spackle is a command, not a server. Nothing binds a port, there are no default credentials, and a test fails the build if that ever changes. |
 | **Evidence ledger** | Every run writes an append-only ledger. Reports are rebuilt from it alone, so a report is the same bytes every time. |
-| **Honest confidence** | `demonstrated`, `high` or `plausible`, each with its reason. A separate reviewer tries to refute every finding, and what it refutes is listed with why. |
 | **Your secrets stay put** | Secret detection runs before anything reaches a model. Reports name the rule, the location and a short hash, never the value. |
 
 ## How it works
@@ -236,7 +235,7 @@ A scan that writes a fix leaves the patch in `findings/<id>/fix.patch` and, in a
 spackle verify latest
 ```
 
-Each proof runs in the sandbox again. A proof that no longer succeeds marks its finding `fixed`; one that still succeeds keeps it open. The command exits 1 when any proof still succeeds or could not be run to an answer, and 0 when none does. It needs a container runtime, it works for runs of a local directory only (not for a git URL or a running target), and it updates the stored run: the outcomes are added to that run's ledger and its reports are rewritten. See [docs/findings.md](docs/findings.md#verifying-a-fix).
+Each proof runs in the sandbox again. A proof that no longer succeeds marks its finding `fixed`; one that still succeeds keeps it open. The command exits 1 when any proof still succeeds or could not be run to an answer, and 0 when none does. Run it from the scanned directory; it needs a container runtime and works for runs of a local directory only. The outcomes are added to the stored run and its reports are rewritten. See [docs/findings.md](docs/findings.md#verifying-a-fix).
 
 ## Running-target mode
 
@@ -317,7 +316,7 @@ claude mcp add spackle -- spackle mcp --root /absolute/path/to/project
 
 ## Configuration
 
-Spackle ships no model and no key. Configuration lives in `spackle.toml`; flags override it; API keys come only from environment variables.
+Spackle ships no model and no key. Configuration lives in `spackle.toml`; flags override it; API keys come only from environment variables. A `spackle.toml` that Spackle finds in the working directory, usually the project being scanned, is not trusted with endpoints, key variables, prices, scope, sandbox images or budget raises; keep a file like the one below outside the project and pass it with `--config`.
 
 ```toml
 [model]

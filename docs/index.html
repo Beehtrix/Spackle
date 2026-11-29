@@ -554,7 +554,7 @@ repos:
 <section id="configuration" aria-labelledby="h-config-text">
   <h2 id="h-config"><span id="h-config-text">Configuration</span><a class="anchor" href="#h-config" aria-label="Link to this section">#</a></h2>
   <div class="body">
-    <p>Spackle ships no model and no key. Configuration lives in <code>spackle.toml</code>; flags override it; API keys come only from environment variables.</p>
+    <p>Spackle ships no model and no key. Configuration lives in <code>spackle.toml</code>; flags override it; API keys come only from environment variables. A <code>spackle.toml</code> found in the working directory, usually the project being scanned, is not trusted with endpoints, key variables, prices, scope, sandbox images or budget raises: pass your own with <code class="nb">--config</code>.</p>
     <dl class="terms">
       <div><dt>Anthropic</dt><dd><code class="nb">--provider anthropic</code>, key in <code>ANTHROPIC_API_KEY</code> from the Anthropic console. A claude.ai subscription is not API access.</dd></div>
       <div><dt>OpenAI</dt><dd><code class="nb">--provider openai</code>, key in <code>OPENAI_API_KEY</code>.</dd></div>
