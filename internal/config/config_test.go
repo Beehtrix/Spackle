@@ -230,6 +230,8 @@ func TestValidationProblems(t *testing.T) {
 		"[stages.wizard]\nprovider = \"ollama\"\nmodel = \"x\"\n":                                           "is not a stage",
 		"[model]\nprovider = \"openai-compatible\"\nmodel = \"x\"\nbase_url = \"h:1/v1?k=s3cret0451\"\n":    "not an absolute http or https URL",
 		"[model]\nprovider = \"openai-compatible\"\nmodel = \"x\"\nbase_url = \"https://h/v1?a=b c&k=1\"\n": "not an absolute http or https URL",
+		"[model]\nprovider = \"openai-compatible\"\nmodel = \"x\"\nbase_url = 'http://h/v1?x=\"&k=1'\n":     "not an absolute http or https URL",
+		"[model]\nprovider = \"openai-compatible\"\nmodel = \"x\"\nbase_url = \"http://h/v1#f?k=1\"\n":      "not an absolute http or https URL",
 		"[sandbox]\nruntime = \"lxc\"\n":                                                                    "runtime",
 		"[sandbox]\nnetwork = \"host\"\n":                                                                   "network",
 		"[output]\nfail_on = \"info\"\n":                                                                    "fail_on",

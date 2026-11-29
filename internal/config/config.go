@@ -541,7 +541,10 @@ func (c Config) ForStage(stage string) Model {
 // validEndpoint reports whether s is an absolute http or https URL with a
 // host, and holds no white space or control character.
 func validEndpoint(s string) bool {
-	if strings.IndexFunc(s, func(r rune) bool { return r <= 0x20 || r == 0x7f }) >= 0 {
+	// Quotes, angle brackets and backslashes end the URL in an error
+	// message before its query does, so a scrubbed message could still
+	// show a key; a fragment is never sent and only hides one.
+	if strings.IndexFunc(s, func(r rune) bool { return r <= 0x20 || r == 0x7f || strings.ContainsRune("\"'<>\\`#", r) }) >= 0 {
 		return false
 	}
 	u, err := url.Parse(s)
