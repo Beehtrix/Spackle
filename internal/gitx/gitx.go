@@ -96,10 +96,11 @@ func localCommandKey(key string, network bool) bool {
 		return true
 	case k == "core.alternaterefscommand", k == "uploadpack.packobjectshook":
 		return true
-	case sub == "include" || sub == "includeif":
-		// An include, above all a conditional one (on the branch or the
-		// git directory), can add keys in a context the check never sees,
-		// such as the fix worktree. A repository that uses one is refused.
+	case sub == "includeif":
+		// A conditional include (on the branch or the git directory) can
+		// add keys in a context the check never sees, such as the fix
+		// worktree. A plain include is resolved in the listing, so its keys
+		// are checked like the others.
 		return true
 	}
 	if !network {
@@ -148,11 +149,37 @@ func checkLocalConfig(ctx context.Context, dir string, network bool) error {
 		}
 	}
 	for _, key := range keys {
-		if localCommandKey(key, network) {
-			return unsafeConfigError{key: key}
+		if !localCommandKey(key, network) {
+			continue
 		}
+		// core.fsmonitor names a program unless it is a boolean, which
+		// turns git's own built-in monitor on or off (Scalar sets it).
+		if strings.EqualFold(key, "core.fsmonitor") && boolConfig(ctx, dir, key) {
+			continue
+		}
+		return unsafeConfigError{key: key}
 	}
 	return nil
+}
+
+// boolConfig reports whether every local and worktree value of key is a
+// git boolean. Reading a value runs nothing.
+func boolConfig(ctx context.Context, dir, key string) bool {
+	cmd := exec.CommandContext(ctx, "git", "config", "--get-all", "--local", key) //nolint:gosec // fixed program and arguments
+	cmd.Dir = dir
+	cmd.Env = baseEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	for _, v := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true", "false", "yes", "no", "on", "off", "1", "0", "":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func networkCommand(args []string) bool {
@@ -185,6 +212,9 @@ func run(ctx context.Context, dir string, args ...string) (string, error) {
 		}
 		if msg == "" {
 			msg = err.Error()
+		}
+		if strings.Contains(msg, "lazy fetching disabled") {
+			return "", fmt.Errorf("git %s: this is a partial clone and the objects it needs are not on this machine; Spackle does not fetch them, because fetching runs the remote's programs. Fetch them yourself (git fetch --refetch, or clone without --filter) and run again", scrubURLCreds(strings.Join(args, " ")))
 		}
 		return "", fmt.Errorf("git %s: %s", scrubURLCreds(strings.Join(args, " ")), scrubURLCreds(firstLine(msg)))
 	}

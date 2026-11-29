@@ -102,7 +102,7 @@ func TestRepositoryConfigThatRunsProgramsIsRefused(t *testing.T) {
 		t.Fatalf("push err = %v", err)
 	}
 	for key, want := range map[string]bool{
-		"include.path": true, "includeIf.onbranch:spackle/**.path": true, "includeif.gitdir:**/worktrees/**.path": true,
+		"include.path": false, "includeIf.onbranch:spackle/**.path": true, "includeif.gitdir:**/worktrees/**.path": true,
 		"filter.lfs.process": true, "diff.pdf.textconv": true, "diff.external": true, "merge.ours.driver": true,
 		"core.sshCommand": false, "user.email": false, "diff.renames": false, "filter.x.required": false,
 	} {
@@ -137,6 +137,32 @@ func TestPartialCloneRunsNoRemoteProgram(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.FromSlash(marker)); err == nil {
 		t.Fatal("the remote's upload-pack program ran")
+	}
+}
+
+// A plain include is resolved in the listing: a shared config file is fine,
+// one that names a program is refused like a key written directly. A
+// boolean core.fsmonitor turns on git's built-in monitor and is fine.
+func TestIncludesAndBooleanFsmonitor(t *testing.T) {
+	dir := newRepo(t)
+	shared := filepath.Join(t.TempDir(), "shared.gitconfig")
+	writeFile(t, filepath.Dir(shared), "shared.gitconfig", "[core]\n\tautocrlf = false\n")
+	git(t, dir, "config", "include.path", filepath.ToSlash(shared))
+	git(t, dir, "config", "core.fsmonitor", "true")
+	if _, err := HeadSHA(context.Background(), dir); err != nil {
+		t.Fatalf("a shared include and a boolean fsmonitor were refused: %v", err)
+	}
+	if _, err := run(context.Background(), dir, "push", "origin", "main"); errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("a boolean fsmonitor refused a push: %v", err)
+	}
+	writeFile(t, filepath.Dir(shared), "shared.gitconfig", "[filter \"x\"]\n\tclean = touch ran\n")
+	if _, err := HeadSHA(context.Background(), dir); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("a program named through an include was not refused: %v", err)
+	}
+	git(t, dir, "config", "--unset", "include.path")
+	git(t, dir, "config", "core.fsmonitor", "touch ran")
+	if _, err := run(context.Background(), dir, "push", "origin", "main"); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("an fsmonitor program was not refused before a push: %v", err)
 	}
 }
 

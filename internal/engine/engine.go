@@ -161,6 +161,10 @@ func CheckStateDir(stateDir string) error {
 		switch {
 		case errors.Is(err, gitx.ErrUnsafeConfig):
 			return fmt.Errorf("%w: %s is inside a repository whose own git configuration names a program for git to run, so whether its runs came with the repository cannot be checked. Spackle does not read them; set state_dir to a directory outside it", ErrRefused, filepath.ToSlash(dir))
+		case strings.Contains(err.Error(), "dubious ownership"):
+			// git will not read a repository another account owns (a
+			// network share, a FAT drive). The runs there are the
+			// operator's own; verify still checks each run's origin.
 		case !errors.Is(err, gitx.ErrNotRepo):
 			return fmt.Errorf("%w: git cannot read the repository around %s (%w), so whether its runs came with the repository cannot be checked. Spackle does not read them; fix the repository or set state_dir to a directory outside it", ErrRefused, filepath.ToSlash(dir), err)
 		}
