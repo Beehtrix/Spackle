@@ -394,7 +394,7 @@ func rememberable(v string) bool {
 		return false
 	}
 	return strings.IndexFunc(v, func(r rune) bool {
-		return unicode.IsDigit(r) || !(unicode.IsLetter(r) || r == '_' || r == '.' || r == '-')
+		return unicode.IsDigit(r) || !unicode.IsLetter(r) && r != '_' && r != '.' && r != '-'
 	}) >= 0
 }
 
