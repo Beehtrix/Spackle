@@ -512,7 +512,9 @@ func TestCloneKeepsURLCredentialsOutOfErrorsAndConfig(t *testing.T) {
 	if args := strings.Join(cloneArgs(remote, "", "d"), " "); !strings.HasPrefix(args, "-c credential.helper= clone ") {
 		t.Errorf("clone args = %q", args)
 	}
-	if args := strings.Join(cloneArgs("https://host/x.git", "", "d"), " "); strings.Contains(args, "credential.helper") {
-		t.Errorf("clone args = %q", args)
+	for _, plain := range []string{"https://host/x.git", "https://user@bitbucket.org/o/r.git", "https://host/@scope/repo.git"} {
+		if args := strings.Join(cloneArgs(plain, "", "d"), " "); strings.Contains(args, "credential.helper") {
+			t.Errorf("clone args for %s = %q: a URL without a password keeps the operator's helpers", plain, args)
+		}
 	}
 }

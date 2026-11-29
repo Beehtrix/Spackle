@@ -17,10 +17,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/TMHSDigital/spackle/internal/textx"
 )
 
 // ErrNotRepo is returned when a directory is not inside a git work tree.
@@ -311,14 +312,14 @@ func CloneRef(ctx context.Context, remote, dest, ref string) error {
 	return nil
 }
 
-// urlCreds matches the user information of a URL, scheme://user:pass@.
 // cloneArgs is the argument vector of a shallow clone of remote at ref.
 func cloneArgs(remote, ref, dest string) []string {
 	var args []string
-	if scrubURLCreds(remote) != remote {
-		// The URL carries its own credential. No credential helper is
+	if textx.URLHasPassword(remote) {
+		// The URL carries its own password. No credential helper is
 		// asked, so none stores it (credential.helper=store writes it in
-		// plain text, a keychain keeps it).
+		// plain text, a keychain keeps it). A user name alone, as clone
+		// buttons give, keeps the operator's helpers.
 		args = append(args, "-c", "credential.helper=")
 	}
 	args = append(args, "clone", "--depth", "1", "--no-tags", "--single-branch")
@@ -328,15 +329,9 @@ func cloneArgs(remote, ref, dest string) []string {
 	return append(args, "--", remote, dest)
 }
 
-// The user information ends at the last "@" before the host, and a
-// password typed without encoding may itself hold "@" or "/".
-var urlCreds = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)(?:[^\s@]*@)+`)
-
 // scrubURLCreds removes the user information from every URL in s, so an
 // error or a stored URL never holds a credential typed into a target URL.
-func scrubURLCreds(s string) string {
-	return urlCreds.ReplaceAllString(s, "$1")
-}
+func scrubURLCreds(s string) string { return textx.StripURLCreds(s) }
 
 // Log returns up to n one-line history entries for path (or the whole
 // repository when path is empty).
