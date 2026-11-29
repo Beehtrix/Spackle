@@ -96,6 +96,11 @@ func localCommandKey(key string, network bool) bool {
 		return true
 	case k == "core.alternaterefscommand", k == "uploadpack.packobjectshook":
 		return true
+	case sub == "include" || sub == "includeif":
+		// An include, above all a conditional one (on the branch or the
+		// git directory), can add keys in a context the check never sees,
+		// such as the fix worktree. A repository that uses one is refused.
+		return true
 	}
 	if !network {
 		return false

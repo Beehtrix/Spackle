@@ -102,6 +102,7 @@ func TestRepositoryConfigThatRunsProgramsIsRefused(t *testing.T) {
 		t.Fatalf("push err = %v", err)
 	}
 	for key, want := range map[string]bool{
+		"include.path": true, "includeIf.onbranch:spackle/**.path": true, "includeif.gitdir:**/worktrees/**.path": true,
 		"filter.lfs.process": true, "diff.pdf.textconv": true, "diff.external": true, "merge.ours.driver": true,
 		"core.sshCommand": false, "user.email": false, "diff.renames": false, "filter.x.required": false,
 	} {

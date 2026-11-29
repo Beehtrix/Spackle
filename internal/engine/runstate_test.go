@@ -104,6 +104,25 @@ func TestStateDirInAnUnsafeRepositoryIsNotRead(t *testing.T) {
 	if _, err := ResolveRun(state, "latest"); !errors.Is(err, ErrRefused) {
 		t.Fatalf("err = %v", err)
 	}
+
+	// A configuration git cannot read at all is refused the same way.
+	broken := t.TempDir()
+	gitIn(t, broken, "init", "-q", "-b", "main")
+	bstate := filepath.Join(broken, ".spackle")
+	if err := os.MkdirAll(filepath.Join(RunsDir(bstate), "r1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(broken, ".git", "config")
+	b, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, append(b, []byte("\n[broken\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveRun(bstate, "latest"); !errors.Is(err, ErrRefused) {
+		t.Fatalf("broken config: err = %v", err)
+	}
 }
 
 // A stored proof is held to the rules a scan applies before it runs one,
