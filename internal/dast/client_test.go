@@ -434,6 +434,11 @@ func TestExchangeRedaction(t *testing.T) {
 		w.Header().Set("X-Session-Id", "opaque-sid-0451")
 		w.Header().Set("Authentication-Info", "nextnonce=opaque-nn-0451")
 		w.Header().Set("WWW-Authenticate", `Bearer realm="api"`)
+		w.Header().Set("Location", "/cb?access_token=opaque-loc-0451&state=s1")
+		w.Header().Set("Refresh", "0; url=/home?sid=opaque-ref-0451")
+		for _, h := range []string{"X-Access-Key", "X-Credential", "X-Bearer", "X-Csrf", "X-Xsrf", "X-Jwt", "X-Sid", "X-Ticket", "X-Passwd", "X-Request-Signature", "X-Key", "X-Otp"} {
+			w.Header().Set(h, "opaque-"+h+"-0451")
+		}
 		_, _ = io.WriteString(w, "key: "+secret+"\n")
 	}))
 	defer in.Close()
@@ -467,6 +472,14 @@ func TestExchangeRedaction(t *testing.T) {
 		if ex.RespHeaders[name] != "[redacted]" {
 			t.Fatalf("response header %s recorded as %q", name, ex.RespHeaders[name])
 		}
+	}
+	for name, v := range ex.RespHeaders {
+		if strings.Contains(v, "0451") {
+			t.Errorf("response header %s kept a credential: %q", name, v)
+		}
+	}
+	if loc := ex.RespHeaders["Location"]; !strings.Contains(loc, "/cb?access_token=") || !strings.Contains(loc, "state=") {
+		t.Errorf("Location = %q, want the path and parameter names kept", loc)
 	}
 	if ex.RespHeaders["Www-Authenticate"] != `Bearer realm="api"` {
 		t.Fatalf("WWW-Authenticate = %q, want it kept", ex.RespHeaders["Www-Authenticate"])

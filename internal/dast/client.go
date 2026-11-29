@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -474,7 +475,10 @@ func transportHeader(name string) bool {
 // credentialHeader reports request headers whose value is a credential.
 func credentialHeader(name string) bool {
 	low := strings.ToLower(name)
-	for _, part := range []string{"authorization", "cookie", "api-key", "apikey", "token", "secret", "password", "session", "auth"} {
+	for _, part := range []string{
+		"authorization", "cookie", "api-key", "apikey", "token", "secret", "password", "passwd", "session", "auth",
+		"key", "credential", "bearer", "csrf", "xsrf", "jwt", "sid", "ticket", "signature", "otp", "access",
+	} {
 		if strings.Contains(low, part) {
 			return true
 		}
@@ -515,10 +519,30 @@ func maskResponseHeaders(h http.Header) map[string]string {
 			out[name] = masked
 			continue
 		}
+		if urlHeader(name) {
+			// A redirect can carry a token in its query (an OAuth code,
+			// an access_token). The names stay, the values do not.
+			out[name] = queryValues.ReplaceAllString(strings.ToValidUTF8(strings.Join(values, ", "), "�"), "${1}"+masked)
+			continue
+		}
 		out[name] = redacted(strings.ToValidUTF8(strings.Join(values, ", "), "\uFFFD"))
 	}
 	return out
 }
+
+// urlHeader reports whether a response header holds a URL the client may
+// be sent to.
+func urlHeader(name string) bool {
+	switch http.CanonicalHeaderKey(name) {
+	case "Location", "Content-Location", "Refresh", "Link":
+		return true
+	}
+	return false
+}
+
+// queryValues matches the value of each query parameter in a URL: what
+// follows "?name=" or "&name=" up to the next separator.
+var queryValues = regexp.MustCompile(`([?&;][^=&;#\s"'<>]*=)[^&;#\s"'<>]*`)
 
 // challengeHeader reports whether a response header only describes how to
 // authenticate, so its value is kept readable for the model.
