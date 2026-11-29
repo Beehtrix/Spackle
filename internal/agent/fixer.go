@@ -170,7 +170,7 @@ func restoreSecrets(orig, content string) (string, error) {
 func storedPatch(names []string, originals, files map[string]string) string {
 	var diff strings.Builder
 	for _, n := range names {
-		diff.WriteString(diffx.UnifiedEdit(n, redact.KeepLines(originals[n]), redact.KeepLines(hideKnownSecrets(originals[n], files[n]))))
+		diff.WriteString(diffx.UnifiedEdit(n, redact.KeepLines(hideKnownSecrets(originals[n], originals[n])), redact.KeepLines(hideKnownSecrets(originals[n], files[n]))))
 	}
 	return diff.String()
 }
@@ -180,6 +180,18 @@ func storedPatch(names []string, originals, files map[string]string) string {
 // marker into a context no rule recognizes (a comment, a print, a renamed
 // variable), and restoreSecrets has then put the value there; the patch
 // must still not show it.
+// hideAllKnownSecrets redacts sandbox output and also hides every secret
+// value of the patched files' originals. A patch can print a value that was
+// restored into a file, in a form no rule recognizes, and that output goes
+// back to the model and into the report.
+func hideAllKnownSecrets(originals map[string]string, out string) string {
+	out, _ = redact.Apply(out)
+	for _, orig := range originals {
+		out = hideKnownSecrets(orig, out)
+	}
+	return out
+}
+
 func hideKnownSecrets(orig, content string) string {
 	for _, m := range redact.Matches(orig) {
 		value := orig[m.Start:m.End]
@@ -271,7 +283,7 @@ func verifyFix(ctx context.Context, box *Box, in FixInput, replyText string) (pr
 			return "", nil, "", "", false, rerr
 		}
 		if run.ExitCode != 0 || run.TimedOut {
-			out, _ := redact.Apply(strings.TrimSpace(run.Stdout + "\n" + run.Stderr))
+			out := hideAllKnownSecrets(originals, strings.TrimSpace(run.Stdout+"\n"+run.Stderr))
 			return "the patched code does not compile or parse:\n" + textx.Clip(out, 1200), nil, "", "", false, nil
 		}
 		checked = append(checked, "the changed files compile")
@@ -316,7 +328,7 @@ func verifyFix(ctx context.Context, box *Box, in FixInput, replyText string) (pr
 			return "", nil, "", "", false, rerr
 		}
 		if run.ExitCode != 0 || run.TimedOut {
-			out, _ := redact.Apply(strings.TrimSpace(run.Stdout + "\n" + run.Stderr))
+			out := hideAllKnownSecrets(originals, strings.TrimSpace(run.Stdout+"\n"+run.Stderr))
 			return "the project's tests passed before the patch and fail after it:\n" + textx.Clip(out, 1500), nil, "", "", false, nil
 		}
 		checked = append(checked, "the test suite still passes")

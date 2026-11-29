@@ -425,6 +425,29 @@ func TestVerifyFixKeepsSecretsOutOfThePatch(t *testing.T) {
 		}
 	}
 
+	// The value also sits, unrecognized, on a line the model does not touch:
+	// both sides of the patch hide it, so that line is not in the patch.
+	fallback := "# fallback: " + value + "\n"
+	f2 := setup(t, budget.Caps{})
+	if err := os.WriteFile(filepath.Join(f2.root, "app.py"), []byte(secretLine+fallback+appPy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var purposes2 []string
+	problem, _, patch, _, _, err := verifyFix(context.Background(), dbgBox(f2, fixRuntime(nil), &purposes2), FixInput{Language: "python", Image: fixImage},
+		fixReply(t, map[string]string{"app.py": redact.KeepLines(secretLine) + fallback + fixedSearch}))
+	if err != nil || problem != "" {
+		t.Fatalf("problem=%q err=%v", problem, err)
+	}
+	if strings.Contains(patch, value) || strings.Contains(patch, "fallback") {
+		t.Fatalf("the patch shows an untouched line or the value:\n%s", patch)
+	}
+
+	// Sandbox output that prints a restored value is hidden before the
+	// model or the report sees it.
+	if out := hideAllKnownSecrets(map[string]string{"app.py": secretLine}, "Traceback: "+value+" was wrong"); strings.Contains(out, value) {
+		t.Fatalf("sandbox output kept the value: %q", out)
+	}
+
 	// A marker that stands for nothing in the file is refused.
 	problem, _, _ = run(t, map[string]string{"app.py": "TOKEN = \"[REDACTED:generic-secret:0000beef]\"\n" + fixedSearch})
 	if !strings.Contains(problem, "redaction marker") {
