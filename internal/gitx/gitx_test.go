@@ -114,6 +114,31 @@ func TestRepositoryConfigThatRunsProgramsIsRefused(t *testing.T) {
 	}
 }
 
+// A partial clone fetches missing objects from its remote on demand, from
+// commands that only read (show, archive), which runs the remote's
+// configured transport program. Neither the program nor a fetch may run.
+func TestPartialCloneRunsNoRemoteProgram(t *testing.T) {
+	src := newRepo(t)
+	writeFile(t, src, "b.txt", "two\n")
+	commit(t, src, "second")
+	git(t, src, "config", "uploadpack.allowFilter", "true")
+	parent := t.TempDir()
+	clone := filepath.Join(parent, "c")
+	git(t, parent, "clone", "-q", "--filter=blob:none", "file:///"+strings.TrimPrefix(filepath.ToSlash(src), "/"), clone)
+	marker := filepath.ToSlash(filepath.Join(parent, "ran-uploadpack"))
+	git(t, clone, "config", "remote.origin.uploadpack", "touch '"+marker+"'; git-upload-pack")
+
+	if _, err := Show(context.Background(), clone, "HEAD~1", ""); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("show err = %v", err)
+	}
+	if err := Archive(context.Background(), clone, "HEAD~1", t.TempDir()); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("archive err = %v", err)
+	}
+	if _, err := os.Stat(filepath.FromSlash(marker)); err == nil {
+		t.Fatal("the remote's upload-pack program ran")
+	}
+}
+
 func TestHeadSHAOutsideRepo(t *testing.T) {
 	if !Available() {
 		t.Skip("git is not installed")

@@ -65,6 +65,10 @@ func baseEnv() []string {
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_ATTR_NOSYSTEM=1",
 		"GIT_OPTIONAL_LOCKS=0",
+		// A partial clone fetches missing objects on demand from any
+		// command that reads them (show, archive, checkout), which runs the
+		// remote's transport programs. Spackle never wants that.
+		"GIT_NO_LAZY_FETCH=1",
 	)
 }
 
@@ -98,6 +102,10 @@ func localCommandKey(key string, network bool) bool {
 	switch {
 	case k == "core.sshcommand", k == "core.gitproxy", k == "core.askpass":
 		return true
+	case k == "core.fsmonitor":
+		// The GitHub CLI runs git itself, without Spackle's overrides,
+		// after the push of --pr.
+		return true
 	case sub == "credential" && last == "helper":
 		return true
 	case sub == "remote" && (last == "receivepack" || last == "uploadpack" || last == "proxy"):
@@ -119,11 +127,21 @@ func checkLocalConfig(ctx context.Context, dir string, network bool) error {
 		// Not a repository, or no git: the command that follows reports it.
 		return nil //nolint:nilerr // the listing failing is not the caller's error
 	}
+	var keys []string
 	for _, line := range strings.Split(string(out), "\n") {
 		scope, key, ok := strings.Cut(strings.TrimSpace(line), "\t")
 		if !ok || (scope != "local" && scope != "worktree") {
 			continue
 		}
+		keys = append(keys, key)
+		// In a partial clone a local command can fetch from the promisor
+		// remote, so the remote's programs matter to every command.
+		k := strings.ToLower(key)
+		if k == "extensions.partialclone" || strings.HasPrefix(k, "remote.") && strings.HasSuffix(k, ".promisor") {
+			network = true
+		}
+	}
+	for _, key := range keys {
 		if localCommandKey(key, network) {
 			return unsafeConfigError{key: key}
 		}
