@@ -171,12 +171,14 @@ pre {
 }
 pre code { font-size: 1em; }
 pre .c { color: var(--muted); }
-/* copy buttons, added by assets/site.js */
+/* copy buttons, added by assets/site.js. The button sits in a strip of its
+   own above the first line, so it never covers code: long lines scroll
+   beneath an empty strip instead of under the button. */
 .codeblock { position: relative; }
-.codeblock pre { padding-right: 5.5rem; }
+.codeblock pre { padding-top: 2.35rem; }
 .copy {
   position: absolute;
-  top: 0.5rem;
+  top: 0.45rem;
   right: 0.5rem;
   padding: 0.15rem 0.55rem;
   font: 600 0.75rem/1.5 var(--mono);
@@ -280,6 +282,9 @@ footer p { margin: 0; }
 @media (max-width: 46rem) {
   body { font-size: 1rem; }
   .wrap { padding: 0 1.1rem; }
+  /* Seven links in aligned columns rather than two ragged lines. */
+  .top nav { width: 100%; }
+  .top nav ul { display: grid; grid-template-columns: repeat(4, max-content); gap: 0.1rem 1.1rem; }
   .hero { padding-top: 1.5rem; }
   .chain li { grid-template-columns: 1fr; gap: 0.25rem; padding: 1.1rem 0 1.2rem; }
   .ev { padding-top: 0.35rem; }
