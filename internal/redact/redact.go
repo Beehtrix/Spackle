@@ -179,8 +179,14 @@ var rules = []rule{
 		// map, list, template or prefixed string, or an escaped quote.
 		name: "authorization-header",
 		any:  []string{"authorization"}, fold: true,
-		re:     regexp.MustCompile(`(?i)\bauthorization\\?["'\]]*\s*(?:=>|[:=,])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?\s*(?:basic|bearer|token|digest|bot|apikey|api-key|ssws|negotiate|aws4-hmac-sha256|hmac-sha256|splunk|geniekey|sharedkey|oauth|mac)\s+([A-Za-z0-9._~+/=:-]{8,})`),
+		// No word boundary before the name: HTTP_AUTHORIZATION in an
+		// environment dump counts. ">" separates in XML.
+		re:     regexp.MustCompile(`(?i)authorization\\?["'\]]*\s*(?:=>|[:=,>])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?\s*(?:basic|bearer|token|digest|bot|apikey|api-key|ssws|negotiate|aws4-hmac-sha256|hmac-sha256|splunk|geniekey|sharedkey|oauth|mac)\s+([A-Za-z0-9._~+/=:-]{8,})`),
 		groups: []int{1},
+		// Reported only when it looks like a credential, so prose ("Basic
+		// credentials over TLS") and placeholders are not findings. It is
+		// redacted whatever it looks like.
+		keep: func(v string) bool { return !isPlaceholder(v) && lettersAndDigits(v) },
 	},
 	{
 		// Without a scheme, a value counts only if it holds letters and
@@ -189,7 +195,7 @@ var rules = []rule{
 		// comma separates only when a string follows it.
 		name: "authorization-value",
 		any:  []string{"authorization"}, fold: true,
-		re:         regexp.MustCompile(`(?i)\bauthorization\\?["'\]]*\s*(?:=>|[:=]|,\s*[fb]?\\?["'` + "`" + `])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?([A-Za-z0-9._~+/=-]{8,})`),
+		re:         regexp.MustCompile(`(?i)authorization\\?["'\]]*\s*(?:=>|[:=]|,\s*[fb]?\\?["'` + "`" + `])\s*(?:\[\][A-Za-z.]+)?[{\[]?\s*(?:[fb]?\\?["'` + "`" + `])?([A-Za-z0-9._~+/=-]{8,})`),
 		groups:     []int{1},
 		keep:       lettersAndDigits,
 		redactKeep: lettersAndDigits,

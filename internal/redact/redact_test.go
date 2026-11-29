@@ -303,6 +303,23 @@ func TestEmptyAndPlainText(t *testing.T) {
 // An armored OpenPGP secret key and the credential of an Authorization
 // header, in a request or a git extraheader, are found and redacted; the
 // scheme stays readable.
+// Reporting does not count prose or placeholders after a scheme as a
+// secret; redaction still hides them.
+func TestAuthorizationReportsOnlyCredentials(t *testing.T) {
+	for _, text := range []string{
+		"Authorization: Basic credentials over TLS",
+		"authorization: bearer authentication is required",
+		"Authorization: Bearer YOUR_TOKEN_HERE",
+	} {
+		if ms := Scan(text); len(ms) != 0 {
+			t.Errorf("Scan(%q) reported %+v", text, ms)
+		}
+	}
+	if ms := Scan("Authorization: Bearer abc123def456ghi7"); len(ms) != 1 {
+		t.Errorf("a real token was not reported: %+v", ms)
+	}
+}
+
 func TestPGPKeysAndAuthorizationValues(t *testing.T) {
 	pgp := "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBF" + "xyz\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----"
 	if ms := Scan(pgp); len(ms) != 1 || ms[0].Rule != "private-key-block" {
@@ -324,6 +341,8 @@ func TestPGPKeysAndAuthorizationValues(t *testing.T) {
 		`{"Authorization": f"Bearer ` + token + `"}`,
 		`"{\"Authorization\": \"Bearer ` + token + `\"}"`,
 		`Authorization: Splunk ` + token,
+		`HTTP_AUTHORIZATION=Bearer ` + token,
+		`<Authorization>Bearer ` + token + `</Authorization>`,
 		`Authorization: Bearer ` + "OnlyLettersHereAbc",
 	} {
 		if strings.HasSuffix(text, "OnlyLettersHereAbc") {
