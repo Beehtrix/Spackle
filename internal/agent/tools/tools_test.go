@@ -1535,6 +1535,9 @@ func TestRemovedFileErrorsNameOnlyTheRelativePath(t *testing.T) {
 func TestToolsDoNotReadVersionControlOrState(t *testing.T) {
 	root, _ := newTarget(t)
 	write(t, root, ".spackle/runs/x/ledger.jsonl", "{}\n")
+	// On a case-sensitive file system this is a second directory; on the
+	// others it is .git itself. Either way it is refused by name.
+	write(t, root, ".GIT/config", "[core]\n")
 	r := newReg(t, root, 0)
 	for _, args := range []struct {
 		tool string
