@@ -292,6 +292,12 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	// A diff scan seeds only the changed files, so leads elsewhere neither
 	// cost a read nor count against a seeder's lead cap.
 	leads, statuses, leftOut, outside := seed.RunAllScoped(ctx, seeders, root, m.Files, texts, changed, keep)
+	// Seeders run side by side, and a credential one of them found by
+	// structure is redacted everywhere only from then on. Redacting the
+	// snippets again once all are done makes them the same every run.
+	for i := range leads {
+		leads[i].Snippet, _ = redact.Apply(leads[i].Snippet)
+	}
 	leads, scanNotes := applyScanConfig(leads, opts.Config.Scan)
 	if changed != nil {
 		scanNotes = append(scanNotes, diffNote(diffBase(opts).label, len(changed), leftOut))

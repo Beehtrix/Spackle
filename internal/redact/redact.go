@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Match is one secret found in a text. It deliberately has no field for the
@@ -297,6 +298,9 @@ func scan(text string, redaction bool) []Match {
 			})
 		}
 	}
+	if redaction {
+		cands = append(cands, rememberedMatches(text, markers, len(rules))...)
+	}
 	sort.SliceStable(cands, func(i, j int) bool {
 		a, b := cands[i], cands[j]
 		switch {
@@ -319,6 +323,60 @@ func scan(text string, redaction bool) []Match {
 		c.Line = line
 		out = append(out, c.Match)
 		last = c.End
+	}
+	return out
+}
+
+// The infrastructure seeders find credentials by structure (a Dockerfile
+// ENV value, a Kubernetes env entry, a Terraform attribute) in more forms
+// than patterns can follow: continuation lines, flow maps, block scalars,
+// escaped quotes. Each value they report is remembered, and redaction
+// removes it wherever it appears afterwards in this process, whatever its
+// context. Reporting (Scan) does not use the list.
+
+const maxRemembered = 4096
+
+var remembered struct {
+	sync.RWMutex
+	values map[string]bool
+}
+
+// Remember registers a credential value found by structure, so Apply,
+// KeepLines and Matches redact it everywhere. Values under 4 bytes are
+// ignored: they would match too much ordinary text.
+func Remember(value string) {
+	if len(value) < 4 {
+		return
+	}
+	remembered.Lock()
+	defer remembered.Unlock()
+	if remembered.values == nil {
+		remembered.values = map[string]bool{}
+	}
+	if len(remembered.values) < maxRemembered {
+		remembered.values[value] = true
+	}
+}
+
+// rememberedMatches finds every occurrence of a remembered value in text
+// that no marker covers. They rank after every rule, so a rule that names
+// the same bytes names the match.
+func rememberedMatches(text string, markers [][]int, prio int) []candidate {
+	remembered.RLock()
+	defer remembered.RUnlock()
+	var out []candidate
+	for value := range remembered.values {
+		for from := 0; ; {
+			i := strings.Index(text[from:], value)
+			if i < 0 {
+				break
+			}
+			start, end := from+i, from+i+len(value)
+			if !overlapsAny(markers, start, end) {
+				out = append(out, candidate{Match: Match{Rule: "config-secret", Start: start, End: end, Hash: Hash(value)}, prio: prio})
+			}
+			from = end
+		}
 	}
 	return out
 }

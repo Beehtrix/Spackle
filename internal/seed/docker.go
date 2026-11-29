@@ -3,6 +3,8 @@ package seed
 import (
 	"regexp"
 	"strings"
+
+	"github.com/TMHSDigital/spackle/internal/redact"
 )
 
 var (
@@ -145,6 +147,13 @@ func dockerLeads(rel, text string) []Lead {
 				// of editing the source line, so no part of the value can
 				// survive a missed replacement.
 				leads = append(leads, dockerEnvSecret.lead(rel, in.line, in.name+" "+name+"="+redactedValue(dockerEnvSecret.id, value)))
+				// One lead per instruction, but every credential in it is
+				// hidden from what is read later.
+				for _, m := range dockerEnvPairRe.FindAllStringSubmatch(in.args, -1) {
+					if v := unquote(m[2]); looksLikeSecretPair(m[1], v) {
+						redact.Remember(v)
+					}
+				}
 			}
 		}
 	}

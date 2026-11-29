@@ -77,5 +77,8 @@ func looksLikeSecretPair(name, value string) bool {
 
 // redactedValue is the marker that stands in for value in a snippet.
 func redactedValue(rule, value string) string {
+	// The value was found by structure, in a form the redaction rules may
+	// not match; redaction is told about it so it is hidden everywhere.
+	redact.Remember(value)
 	return redact.Marker(rule, redact.Hash(value))
 }
