@@ -152,6 +152,11 @@ func CheckStateDir(stateDir string) error {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil
 	}
+	// A repository git refuses to read because of its own configuration
+	// cannot say what it tracks; its runs are not read either.
+	if _, err := gitx.TopLevel(context.Background(), dir); errors.Is(err, gitx.ErrUnsafeConfig) {
+		return fmt.Errorf("%w: %s is inside a repository whose own git configuration names a program for git to run, so whether its runs came with the repository cannot be checked. Spackle does not read them; set state_dir to a directory outside it", ErrRefused, filepath.ToSlash(dir))
+	}
 	if gitx.HasTracked(context.Background(), dir) {
 		return fmt.Errorf("%w: %s holds files tracked by git, so its runs came with the repository and were not made by a scan on this machine. Spackle does not read them: remove them from git (git rm -r --cached %s), or set state_dir to another directory", ErrRefused, filepath.ToSlash(dir), filepath.ToSlash(dir))
 	}

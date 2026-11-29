@@ -39,13 +39,23 @@ type VerifyOptions struct {
 
 // within reports whether path is dir or inside it.
 func within(dir, path string) bool {
-	d, err1 := filepath.Abs(dir)
-	p, err2 := filepath.Abs(path)
+	// Symbolic links and junctions are resolved on both sides, so a link
+	// inside dir that points elsewhere is judged by where it leads.
+	d, err1 := realPath(dir)
+	p, err2 := realPath(path)
 	if err1 != nil || err2 != nil {
 		return false
 	}
 	rel, err := filepath.Rel(d, p)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func realPath(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
 }
 
 // checkManifest holds a stored proof to the scan's rules: a known language,
@@ -94,6 +104,10 @@ type VerifyOutcome struct {
 func Verify(ctx context.Context, opts VerifyOptions) ([]VerifyOutcome, error) {
 	run, err := report.Load(opts.RunDir)
 	if err != nil {
+		return nil, err
+	}
+	// Only a run this user made on this machine has its proofs run.
+	if err := checkOrigin(opts.RunDir, filepath.Base(opts.RunDir)); err != nil {
 		return nil, err
 	}
 	if run.TargetKind != "path" {
