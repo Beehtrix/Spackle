@@ -354,12 +354,15 @@ func requestPath(u *url.URL) (string, error) {
 		if strings.ContainsAny(seg, lookAlikeSlashes) {
 			return refuse("it holds a character a server may fold to a slash or backslash")
 		}
-		base, _, _ := strings.Cut(seg, ";")
-		// Every white space, control and invisible format character is
-		// dropped, wherever it is in the segment, and look-alike dots
-		// become dots. What remains must not be a dot segment in disguise.
+		// Semicolon look-alikes fold to ";" under normalization, and a
+		// server may then drop what follows as parameters.
+		base, _, _ := strings.Cut(lookAlikeSemicolons.Replace(seg), ";")
+		// Every white space, control, invisible format, combining or
+		// filler character is dropped, wherever it is in the segment, and
+		// look-alike dots become dots. What remains must not be a dot
+		// segment in disguise.
 		base = strings.Map(func(r rune) rune {
-			if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || strings.ContainsRune(fillers, r) {
 				return -1
 			}
 			return r
@@ -384,7 +387,13 @@ var (
 	// lookAlikeSlashes fold to "/" or "\" under compatibility
 	// normalization: fullwidth solidus and reverse solidus, division and
 	// fraction slash, small reverse solidus.
-	lookAlikeSlashes = "／＼∕⁄﹨"
+	lookAlikeSlashes = "／＼∕⁄﹨⧸⧹"
+	// lookAlikeSemicolons fold to ";": the Greek question mark, the
+	// fullwidth and the small semicolon.
+	lookAlikeSemicolons = strings.NewReplacer(";", ";", "；", ";", "﹔", ";")
+	// fillers are letters that render as nothing: the Hangul fillers and
+	// the braille blank.
+	fillers = "ᅟᅠㅤﾠ⠀"
 )
 
 func underPrefix(p string, prefixes []string) bool {
