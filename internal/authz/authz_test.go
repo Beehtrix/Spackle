@@ -176,6 +176,19 @@ func TestPermitsPaths(t *testing.T) {
 		{"overlong UTF-8 dots", []string{"/api"}, "/api/%c0%ae%c0%ae/admin", false},
 		{"fullwidth dots", []string{"/api"}, "/api/%ef%bc%8e%ef%bc%8e/admin", false},
 		{"a real non-ASCII name is fine", []string{"/api"}, "/api/caf%c3%a9", true},
+		{"no-break space after dots", []string{"/api"}, "/api/..%c2%a0/admin", false},
+		{"ideographic space after dots", []string{"/api"}, "/api/..%e3%80%80/admin", false},
+		{"zero-width space after dots", []string{"/api"}, "/api/..%e2%80%8b/admin", false},
+		{"byte order mark after dots", []string{"/api"}, "/api/..%ef%bb%bf/admin", false},
+		{"C1 control after dots", []string{"/api"}, "/api/..%c2%85/admin", false},
+		{"tab between the dots", []string{"/api"}, "/api/.%09./admin", false},
+		{"space between the dots", []string{"/api"}, "/api/.%20./admin", false},
+		{"two dot leader", []string{"/api"}, "/api/%e2%80%a5/admin", false},
+		{"fullwidth solidus", []string{"/api"}, "/api/..%ef%bc%8fadmin", false},
+		{"fullwidth reverse solidus", []string{"/api"}, "/api/..%ef%bc%bcadmin", false},
+		{"three dots", []string{"/api"}, "/api/.../admin", false},
+		{"dots inside a name are fine", []string{"/api"}, "/api/a..b/...hidden", true},
+		{"a Japanese name is fine", []string{"/api"}, "/api/%e6%97%a5%e6%9c%ac", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -351,10 +351,21 @@ func requestPath(u *url.URL) (string, error) {
 		if strings.ContainsRune(seg, 0) {
 			return refuse("it holds a NUL byte")
 		}
+		if strings.ContainsAny(seg, lookAlikeSlashes) {
+			return refuse("it holds a character a server may fold to a slash or backslash")
+		}
 		base, _, _ := strings.Cut(seg, ";")
-		base = strings.TrimFunc(base, func(r rune) bool { return r <= 0x20 || r == 0x7f })
+		// Every white space, control and invisible format character is
+		// dropped, wherever it is in the segment, and look-alike dots
+		// become dots. What remains must not be a dot segment in disguise.
+		base = strings.Map(func(r rune) rune {
+			if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+				return -1
+			}
+			return r
+		}, base)
 		base = lookAlikeDots.Replace(base)
-		if (base == "." || base == "..") && base != seg {
+		if base != "" && strings.Trim(base, ".") == "" && (base != seg || len(base) > 2) {
 			return refuse("a dot segment carries parameters, control characters, white space or look-alike dots")
 		}
 	}
@@ -369,7 +380,11 @@ var (
 	doublyEncoded = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 	// lookAlikeDots are characters a normalizing server may fold to ".":
 	// the fullwidth full stop, the one dot leader and the small full stop.
-	lookAlikeDots = strings.NewReplacer("．", ".", "․", ".", "﹒", ".")
+	lookAlikeDots = strings.NewReplacer("．", ".", "․", ".", "﹒", ".", "‥", "..", "…", "...")
+	// lookAlikeSlashes fold to "/" or "\" under compatibility
+	// normalization: fullwidth solidus and reverse solidus, division and
+	// fraction slash, small reverse solidus.
+	lookAlikeSlashes = "／＼∕⁄﹨"
 )
 
 func underPrefix(p string, prefixes []string) bool {
