@@ -248,9 +248,9 @@ func TestOllamaWireShape(t *testing.T) {
 
 // A failed probe names the endpoint without its query, where a key may be.
 func TestOllamaProbeErrorDropsTheQuery(t *testing.T) {
-	p := NewOllama("m", "http://127.0.0.1:1?token=k3y0451", http.DefaultClient)
+	p := NewOllama("m", "http://user:pw0451@127.0.0.1:1?token=k3y0451", http.DefaultClient)
 	_, _, err := p.Probe(context.Background())
-	if err == nil || strings.Contains(err.Error(), "k3y0451") {
+	if err == nil || strings.Contains(err.Error(), "k3y0451") || strings.Contains(err.Error(), "pw0451") {
 		t.Fatalf("err = %v", err)
 	}
 }

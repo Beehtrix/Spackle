@@ -16,6 +16,13 @@ func TestStripURLCreds(t *testing.T) {
 		"https://registry.npmjs.org/@scope/pkg":         "https://registry.npmjs.org/@scope/pkg",
 		"http://host:8080/path@x/y":                     "http://host:8080/path@x/y",
 		"no url here, just user@example.test and a:b@c": "no url here, just user@example.test and a:b@c",
+		"http://u:p'q0451@127.0.0.1/r.git":              "http://127.0.0.1/r.git",
+		`Post "https://u:pw0451@h.test/x": EOF`:         `Post "https://h.test/x": EOF`,
+		"http://u:pw0451@127.0.0.1:8080/repo@v2.git":    "http://127.0.0.1:8080/repo@v2.git",
+		"http://u:pw0451@localhost/@org/r.git":          "http://localhost/@org/r.git",
+		"https://u:pw0451@registry.npmjs.org/@scope/p":  "https://registry.npmjs.org/@scope/p",
+		"https://[::1]:8080/@org/r.git":                 "https://[::1]:8080/@org/r.git",
+		"https://u:pw0451@[::1]:8080/r.git":             "https://[::1]:8080/r.git",
 	}
 	for in, want := range cases {
 		if got := StripURLCreds(in); got != want {
@@ -32,6 +39,8 @@ func TestURLHasPassword(t *testing.T) {
 		"https://host/@scope/repo.git":       false,
 		"https://host/x.git":                 false,
 		"https://host:8443/x.git":            false,
+		"http://u:p'q@127.0.0.1/r.git":       true,
+		"https://[::1]:8080/@org/r.git":      false,
 	} {
 		if got := URLHasPassword(in); got != want {
 			t.Errorf("URLHasPassword(%q) = %v, want %v", in, got, want)

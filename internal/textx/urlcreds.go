@@ -15,8 +15,11 @@ var urlScheme = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://`)
 // non-numeric ":" (so it is not host:port) and the next "@" comes before
 // the next delimiter.
 func userinfoEnd(s string, p int) int {
+	// Quotes are not delimiters: a password may hold one, and a URL quoted
+	// in an error message ends at a "/" or white space before its quote
+	// matters.
 	delim := func(from int) int {
-		if i := strings.IndexAny(s[from:], "/?# \t\r\n\"'<>"); i >= 0 {
+		if i := strings.IndexAny(s[from:], "/?# \t\r\n"); i >= 0 {
 			return from + i
 		}
 		return len(s)
@@ -24,9 +27,12 @@ func userinfoEnd(s string, p int) int {
 	end := delim(p)
 	if at := strings.LastIndexByte(s[p:end], '@'); at >= 0 {
 		e := p + at + 1
-		// With a password present, an "@" in the next segment means the
-		// password went on past a "/": hiding too much beats showing it.
-		for strings.Contains(s[p:e], ":") && end < len(s) && s[end] == '/' {
+		// With a password present, when what follows the "@" is not a
+		// host and the next segment holds an "@", the password went on
+		// past a "/" (u:p@ss/w@rd@host). A real host (a dot, a port,
+		// localhost, an IPv6 literal) keeps an "@" in its path, as in
+		// repo@v2 or /@scope/pkg.
+		for strings.Contains(s[p:e], ":") && end < len(s) && s[end] == '/' && !looksLikeHost(s[e:end]) {
 			next := delim(end + 1)
 			at := strings.LastIndexByte(s[end+1:next], '@')
 			if at < 0 {
@@ -37,6 +43,9 @@ func userinfoEnd(s string, p int) int {
 		return e
 	}
 	seg := s[p:end]
+	if strings.HasPrefix(seg, "[") {
+		return -1 // an IPv6 literal with no user information
+	}
 	colon := strings.IndexByte(seg, ':')
 	if colon < 0 || end >= len(s) || s[end] != '/' {
 		return -1
@@ -49,6 +58,12 @@ func userinfoEnd(s string, p int) int {
 		return end + 1 + at + 1
 	}
 	return -1
+}
+
+// looksLikeHost reports whether h could be the host of a URL: it holds a
+// dot or a port, is an IPv6 literal, or is localhost.
+func looksLikeHost(h string) bool {
+	return strings.ContainsAny(h, ".:[") || strings.EqualFold(h, "localhost")
 }
 
 // StripURLCreds removes the user information (user, password or token)
