@@ -278,7 +278,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: TMHSDigital/Spackle@v0.1.0
+      - uses: TMHSDigital/Spackle@v0.2.0
         with:
           fail-on: high
 ```

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+Upgrading from 0.1.0: these changes can turn a passing job into a failing one, or change what a run reads.
+
+- A `spackle.toml` found in the working directory is no longer trusted in full. Its endpoints, key variables, `openai-compatible` models, `[pricing]`, `[scope]`, sandbox images and network, `pr`, `state_dir`, `[output] dir` and budget raises are left out, and Spackle names them. Pass `--config spackle.toml` (in the Action, `args: --config ...`) to apply such a file in full.
+- A finding with a checked patch that is not applied is now `patch-available` and counts toward `--fail-on`. It used to be `fixed` and passed. Apply or merge the patch, or accept the finding with a baseline.
+- A run nobody confirms (`--yes`, the Action, the MCP server) with a dollar cap and a model of unknown price is refused with exit code 2. Add a `[pricing]` entry for the model, or pass `--allow-unpriced`.
+- `report`, `verify`, `doctor` and `debug` reject flags they used to accept and ignore (exit code 2). Drop the flag.
+- `spackle verify` runs only from the scanned directory or one that contains it, and a runs folder tracked by git is not read.
+- A repository whose own `.git/config` sets a filter, diff or merge driver is scanned as a plain directory.
+- `--offline` together with `--pr` is refused with exit code 2.
+
 ### Added
 
 - Runs record the version of each installed external scanner in its seeder status, and the report shows it on the seeder line. `spackle doctor` shows the version and warns when it differs from the version the adapter is tested with, or cannot be read. The tested versions are one Go table that a test keeps equal to the pins of the scanners workflow.
@@ -177,5 +189,6 @@ The first release.
 - A target directory that sits inside an unrelated git repository is no longer treated as part of it: fix branches are created only when the fixed files are tracked, and the recorded commit only when the target has tracked files.
 - `git show` is called with text conversion and external diff disabled, so a repository's own git configuration cannot run a program when history is read.
 
-[Unreleased]: https://github.com/TMHSDigital/Spackle/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/Spackle/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/TMHSDigital/Spackle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/TMHSDigital/Spackle/releases/tag/v0.1.0

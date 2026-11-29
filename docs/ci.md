@@ -25,15 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: TMHSDigital/Spackle@v0.1.0
+      - uses: TMHSDigital/Spackle@v0.2.0
         with:
-          version: v0.1.0
+          version: v0.2.0
           fail-on: high
 ```
 
 `contents: read` lets the job check out the code. `security-events: write` lets it upload the SARIF report to code scanning. Nothing else is needed.
 
-`uses: TMHSDigital/Spackle@v0.1.0` pins the action's own steps. The `version` input chooses which Spackle release those steps install, and its default is `latest`. Set both to the same tag when you want the run to be repeatable.
+`uses: TMHSDigital/Spackle@v0.2.0` pins the action's own steps. The `version` input chooses which Spackle release those steps install, and its default is `latest`. Set both to the same tag when you want the run to be repeatable.
 
 What the action does, in order:
 
@@ -51,7 +51,7 @@ Release archives exist for Linux, macOS and Windows runners on x64 and arm64.
 | Input | Default | Meaning |
 | :--- | :--- | :--- |
 | `path` | `.` | Directory to scan, relative to the workspace |
-| `version` | `latest` | Spackle release to install, for example `v0.1.0`. `latest` resolves the newest release |
+| `version` | `latest` | Spackle release to install, for example `v0.2.0`. `latest` resolves the newest release |
 | `fail-on` | `high` | Lowest severity that fails the job: `critical`, `high`, `medium`, `low` or `never`. It is always passed to the scan, so `fail_on` in a committed `spackle.toml` does not apply in the Action |
 | `fail-on-confidence` | empty | Lowest confidence a finding needs to count toward `fail-on`: `plausible` (every finding), `high` or `demonstrated`. Empty uses `fail_on_confidence` from a committed `spackle.toml`, whose default is `plausible` |
 | `upload-sarif` | `true` | Upload the SARIF report to code scanning. Needs `security-events: write` |
@@ -82,7 +82,7 @@ Give the step an `id` to read them:
 
 ```yaml
       - id: spackle
-        uses: TMHSDigital/Spackle@v0.1.0
+        uses: TMHSDigital/Spackle@v0.2.0
         with:
           fail-on: never
       - run: echo "Spackle exited ${{ steps.spackle.outputs.exit-code }}"
@@ -93,9 +93,9 @@ Give the step an `id` to read them:
 Set `provider` and `model`, and pass the key through `env` from a repository secret. The action never takes a key as an input: Spackle reads keys only from environment variables.
 
 ```yaml
-      - uses: TMHSDigital/Spackle@v0.1.0
+      - uses: TMHSDigital/Spackle@v0.2.0
         with:
-          version: v0.1.0
+          version: v0.2.0
           provider: anthropic
           model: claude-opus-5-5
           budget-usd: '2'
@@ -125,16 +125,16 @@ By default a scan reports on the whole path, so the first pull request on an exi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: TMHSDigital/Spackle@<release>
+      - uses: TMHSDigital/Spackle@v0.2.0
         with:
-          version: <release>
+          version: v0.2.0
           fail-on: high
           diff-base: ${{ github.event.pull_request.base.sha }}
 ```
 
 `fetch-depth: 0` matters: the default checkout holds one commit, and git cannot compare against a base it does not have. The scan is then refused with exit code 2 and a message that says so. On a `push` event the expression is empty and the whole path is scanned.
 
-The `diff-base` input and the `--since` flag behind it are not in v0.1.0. They are on `main` and come with the next release: `<release>` in the example stands for that tag. The v0.1.0 binary does not know the flag and exits with a usage error.
+The `diff-base` input and the `--since` flag behind it are new in v0.2.0. The v0.1.0 binary does not know the flag and exits with a usage error.
 
 What a diff scan does and does not do:
 
@@ -144,7 +144,7 @@ What a diff scan does and does not do:
 - With a model, an investigation that starts in a changed file may end in a finding located in an unchanged file that the changed code reaches. That finding is reported, at the place where the flaw is.
 - Findings that predate the change are not recorded by a diff scan. Run a full scan on the default branch to see them, and accept the ones you will not fix now with a [baseline file](#accept-known-findings-with-a-baseline).
 
-By default a lead anywhere in a changed file is reported, so touching one line of an old file reports every lead already in it. `--diff-scope lines` (the Action's `diff-scope: lines`) reports only the leads on lines the change added or modified, and the report says how many leads elsewhere in the changed files were left out. A deletion counts as touching the lines on either side of it. A lead with no line, such as a vulnerable dependency in a lockfile, is still reported when its file changed. With a model, the scope narrows the leads the investigations start from; a finding an investigation reaches is still reported where the flaw is. `--diff-scope lines` works with `--changed` too, where a new file counts as changed on every line. Like `diff-base`, it is not in v0.1.0.
+By default a lead anywhere in a changed file is reported, so touching one line of an old file reports every lead already in it. `--diff-scope lines` (the Action's `diff-scope: lines`) reports only the leads on lines the change added or modified, and the report says how many leads elsewhere in the changed files were left out. A deletion counts as touching the lines on either side of it. A lead with no line, such as a vulnerable dependency in a lockfile, is still reported when its file changed. With a model, the scope narrows the leads the investigations start from; a finding an investigation reaches is still reported where the flaw is. `--diff-scope lines` works with `--changed` too, where a new file counts as changed on every line. Like `diff-base`, it is new in v0.2.0.
 
 To scan work you have not committed yet, use `spackle scan . --changed` instead of `--since`. It reports only on files that differ from the last commit, staged or not, and on new files git does not ignore.
 
@@ -160,12 +160,12 @@ With the [pre-commit](https://pre-commit.com) framework, add the hook from this 
 ```yaml
 repos:
   - repo: https://github.com/TMHSDigital/Spackle
-    rev: <release>
+    rev: v0.2.0
     hooks:
       - id: spackle
 ```
 
-Like `diff-base`, `--staged` and the hooks file are on `main` and come with the next release: `<release>` stands for that tag.
+`--staged` and the hooks file are new in v0.2.0.
 
 Pull requests from forks do not receive repository secrets, so a model step has no key there. Keep the deterministic default for those runs.
 
