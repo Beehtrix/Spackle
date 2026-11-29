@@ -423,6 +423,16 @@ func TestHopByHopHeadersDropped(t *testing.T) {
 	}
 }
 
+// A Refresh header may leave out "url=": the URL after the first ";" is
+// masked all the same, and the delay stays readable.
+func TestRefreshWithoutURLIsMasked(t *testing.T) {
+	for _, v := range []string{"0; /cb?token=r3fresh0451", "0;https://app.test/cb?token=r3fresh0451", "5; URL='/x?code=r3fresh0451'"} {
+		if got := maskURLValues("Refresh", v); strings.Contains(got, "r3fresh0451") || !strings.HasPrefix(got, v[:1]) {
+			t.Errorf("maskURLValues(Refresh, %q) = %q", v, got)
+		}
+	}
+}
+
 func TestExchangeRedaction(t *testing.T) {
 	secret := "AKIA" + "IOSFODNN7EXAMPLE"
 	var auth atomic.Value
@@ -440,7 +450,8 @@ func TestExchangeRedaction(t *testing.T) {
 		w.Header().Set("Link", "</cb#id_token=opaque-frag-0451&x=1>; rel=next")
 		w.Header().Set("Access-Control-Allow-Origin", "https://app.example.test")
 		w.Header().Set("Public-Key-Pins", `pin-sha256="abc"`)
-		for _, h := range []string{"X-Pwd", "X-Pass", "X-Pin", "X-Nonce", "X-Hmac", "X-Mfa-Code"} {
+		w.Header().Set("X-Redirect-After", "1")
+		for _, h := range []string{"X-Pwd", "X-Pass", "X-Pin", "X-Nonce", "X-Hmac", "X-Mfa-Code", "X-Accesskey", "X-Masterkey", "X-Passphrase", "X-Totp", "X-Sessid", "X-Sig", "X-Api-Sig", "X-Access"} {
 			w.Header().Set(h, "opaque-"+h+"-0451")
 		}
 		for _, h := range []string{"X-Access-Key", "X-Credential", "X-Bearer", "X-Csrf", "X-Xsrf", "X-Jwt", "X-Sid", "X-Ticket", "X-Passwd", "X-Request-Signature", "X-Key", "X-Otp"} {

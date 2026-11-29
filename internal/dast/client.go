@@ -475,21 +475,27 @@ func transportHeader(name string) bool {
 // credentialHeader reports request headers whose value is a credential.
 func credentialHeader(name string) bool {
 	low := strings.ToLower(name)
+	// CORS headers describe what a browser may send; they hold no
+	// credential and the model needs to read them.
+	if strings.HasPrefix(low, "access-control-") {
+		return false
+	}
 	// Long fragments are matched anywhere in the name.
 	for _, part := range []string{
 		"authorization", "cookie", "api-key", "apikey", "token", "secret", "password", "passwd", "session", "auth",
-		"credential", "bearer", "csrf", "xsrf", "ticket", "signature", "passcode",
+		"credential", "bearer", "csrf", "xsrf", "ticket", "signature", "passcode", "passphrase",
+		"accesskey", "masterkey", "secretkey", "privatekey", "sessid", "totp",
 	} {
 		if strings.Contains(low, part) {
 			return true
 		}
 	}
 	// Short ones only as a whole word of the name, so X-Sid and X-Api-Key
-	// match but Access-Control-Allow-Origin, Public-Key-Pins and X-Inside
-	// stay readable.
+	// match but X-Inside does not. Public-Key-Pins is masked (a "key"
+	// word); it holds hashes of public keys, so nothing is lost.
 	for _, word := range strings.FieldsFunc(low, func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
 		switch word {
-		case "key", "sid", "jwt", "otp", "pin", "pwd", "pass", "mfa", "hmac", "nonce", "code":
+		case "key", "sid", "jwt", "otp", "pin", "pwd", "pass", "mfa", "hmac", "nonce", "code", "sig", "access":
 			return true
 		}
 	}
@@ -562,6 +568,11 @@ func maskURLValues(name, v string) string {
 	if http.CanonicalHeaderKey(name) == "Refresh" {
 		if i := strings.Index(strings.ToLower(v), "url="); i >= 0 {
 			return v[:i+4] + queryValues.ReplaceAllString(v[i+4:], "${1}"+masked)
+		}
+		// "url=" may be left out: "0; /cb?token=...". The URL follows the
+		// first ";".
+		if i := strings.IndexByte(v, ';'); i >= 0 {
+			return v[:i+1] + queryValues.ReplaceAllString(v[i+1:], "${1}"+masked)
 		}
 		return v
 	}
