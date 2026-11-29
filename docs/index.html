@@ -510,7 +510,7 @@ spackle debug . --issue bug-report.md --good v1.4.0   <span class="c"># bisect f
 </section>
 
 <section id="ci" aria-labelledby="h-ci-text">
-  <h2 id="h-ci"><span id="h-ci-text">CI</span><a class="anchor" href="#h-ci" aria-label="Link to this section">#</a></h2>
+  <h2 id="h-ci"><span id="h-ci-text">CI and pre-commit</span><a class="anchor" href="#h-ci" aria-label="Link to this section">#</a></h2>
   <div class="body">
 <pre tabindex="0"><code>name: spackle
 on: [pull_request]
@@ -526,6 +526,19 @@ jobs:
         with:
           fail-on: high</code></pre>
     <p>The action installs a release, verifies its checksum and build provenance, runs the scan, and uploads SARIF so findings appear in GitHub code scanning. By default it runs the deterministic stages, which need no key and cost nothing; a <code>spackle.toml</code> committed with a <code>[model]</code> table changes that. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/ci.md">docs/ci.md</a> shows how to add a model and lists every input.</p>
+    <p>Three ways to put the gate on an existing codebase without failing on everything already in it:</p>
+    <dl class="terms">
+      <div><dt>Only the change</dt><dd><code>diff-base: ${{ github.event.pull_request.base.sha }}</code> in the Action (with <code class="nb">fetch-depth: 0</code> on the checkout), or <code class="nb">--since &lt;revision&gt;</code> on the command line, reports only on files the pull request added or changed. <code class="nb">--changed</code> does the same for work you have not committed yet.</dd></div>
+      <div><dt>Known findings</dt><dd><code>spackle baseline latest --out .spackle-baseline.json</code> writes a baseline from a full scan. A scan with <code class="nb">--baseline .spackle-baseline.json</code> still reports those findings, as <code>accepted</code>, but does not fail on them; a finding whose code only moved stays accepted.</dd></div>
+      <div><dt>Before each commit</dt><dd><code class="nb">spackle scan . --staged</code> reports only on files whose staged version differs from the last commit. The repository ships a hook for the <a href="https://pre-commit.com">pre-commit</a> framework.</dd></div>
+    </dl>
+<pre tabindex="0"><code><span class="c"># .pre-commit-config.yaml</span>
+repos:
+  - repo: https://github.com/TMHSDigital/Spackle
+    rev: v0.2.0
+    hooks:
+      - id: spackle</code></pre>
+    <p><a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/ci.md#scan-only-what-a-pull-request-changed">docs/ci.md</a> has the details of each.</p>
   </div>
 </section>
 

@@ -10,7 +10,7 @@
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/TMHSDigital/Spackle?label=scorecard)](https://scorecard.dev/viewer/?uri=github.com/TMHSDigital/Spackle)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**[Website](https://tmhsdigital.github.io/Spackle/)** · [Quick start](#quick-start) · [How it works](#how-it-works) · [Findings](#anatomy-of-a-finding) · [Running targets](#running-target-mode) · [CI](#ci) · [MCP](#mcp) · [Configuration](#configuration) · [Changelog](CHANGELOG.md)
+**[Website](https://tmhsdigital.github.io/Spackle/)** · [Quick start](#quick-start) · [How it works](#how-it-works) · [Findings](#anatomy-of-a-finding) · [Running targets](#running-target-mode) · [CI and pre-commit](#ci-and-pre-commit) · [MCP](#mcp) · [Configuration](#configuration) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -269,7 +269,7 @@ spackle debug . --issue bug-report.md --good v1.4.0   # bisect from a known good
 
 Debug mode needs a model and a container runtime. Without them it tells you what is missing and prints the reproduction command it would have run.
 
-## CI
+## CI and pre-commit
 
 ```yaml
 name: spackle
@@ -288,6 +288,22 @@ jobs:
 ```
 
 The action installs a release, verifies its checksum and build provenance, runs the scan, and uploads SARIF so findings appear in GitHub code scanning. By default it runs the deterministic stages, which need no key and cost nothing; a `spackle.toml` committed with a `[model]` table changes that. [docs/ci.md](docs/ci.md) shows how to add a model and lists every input.
+
+Three ways to put the gate on an existing codebase without failing on everything already in it:
+
+- **Only the change.** `diff-base: ${{ github.event.pull_request.base.sha }}` in the Action (with `fetch-depth: 0` on the checkout), or `--since <revision>` on the command line, reports only on files the pull request added or changed. `--changed` does the same for work you have not committed yet.
+- **Known findings.** `spackle baseline latest --out .spackle-baseline.json --reason "existing before adoption"` writes a baseline from a full scan. A scan with `--baseline .spackle-baseline.json` still reports those findings, as `accepted`, but does not fail on them; a finding whose code only moved stays accepted.
+- **Before each commit.** `spackle scan . --staged` reports only on files whose staged version differs from the last commit. The repository ships a hook for the [pre-commit](https://pre-commit.com) framework:
+
+```yaml
+repos:
+  - repo: https://github.com/TMHSDigital/Spackle
+    rev: v0.2.0
+    hooks:
+      - id: spackle
+```
+
+[docs/ci.md](docs/ci.md#scan-only-what-a-pull-request-changed) has the details of each.
 
 ## MCP
 
