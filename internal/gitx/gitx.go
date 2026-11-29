@@ -96,12 +96,6 @@ func localCommandKey(key string, network bool) bool {
 		return true
 	case k == "core.alternaterefscommand", k == "uploadpack.packobjectshook":
 		return true
-	case sub == "includeif":
-		// A conditional include (on the branch or the git directory) can
-		// add keys in a context the check never sees, such as the fix
-		// worktree. A plain include is resolved in the listing, so its keys
-		// are checked like the others.
-		return true
 	}
 	if !network {
 		return false
@@ -159,7 +153,119 @@ func checkLocalConfig(ctx context.Context, dir string, network bool) error {
 		}
 		return unsafeConfigError{key: key}
 	}
+	// The listing only expands a conditional include whose condition holds
+	// here and now. One that holds elsewhere (on a branch Spackle creates,
+	// in a fix worktree) is read directly: every file the repository's own
+	// config includes, under any condition, is checked like the config.
+	for _, scope := range []string{"--local", "--worktree"} {
+		for _, inc := range includes(ctx, dir, scope, "") {
+			if err := checkIncluded(ctx, dir, inc, network, 0); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+// maxIncludeDepth is how deep includes are followed; git itself stops at 10.
+const maxIncludeDepth = 10
+
+// includes returns the files that the config read with scope (a scope
+// flag, or "--file" with file) includes, plainly or under a condition,
+// with relative paths resolved as git resolves them.
+func includes(ctx context.Context, dir, scope, file string) []string {
+	args := []string{"config", scope}
+	if file != "" {
+		args = append(args, file)
+	}
+	args = append(args, "-z", "--show-origin", "--get-regexp", `^include(if\..*)?\.path$`)
+	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixed program, the path is an argument
+	cmd.Dir = dir
+	cmd.Env = baseEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		return nil // no includes (exit 1), or no config
+	}
+	parts := strings.Split(string(out), "\x00")
+	var files []string
+	for i := 0; i+1 < len(parts); i += 2 {
+		origin := strings.TrimPrefix(parts[i], "file:")
+		_, value, _ := strings.Cut(parts[i+1], "\n")
+		if value == "" {
+			continue
+		}
+		if !filepath.IsAbs(origin) {
+			origin = filepath.Join(dir, origin)
+		}
+		switch {
+		case strings.HasPrefix(value, "~/"):
+			home, herr := os.UserHomeDir()
+			if herr != nil {
+				continue
+			}
+			value = filepath.Join(home, value[2:])
+		case !filepath.IsAbs(value):
+			value = filepath.Join(filepath.Dir(origin), value)
+		}
+		files = append(files, value)
+	}
+	return files
+}
+
+// checkIncluded refuses an included config file that sets a key naming a
+// program, and follows its own includes. A missing file is skipped, as git
+// skips it.
+func checkIncluded(ctx context.Context, dir, file string, network bool, depth int) error {
+	if depth >= maxIncludeDepth {
+		return unsafeConfigError{key: "include.path"}
+	}
+	if st, err := os.Stat(file); err != nil || st.IsDir() {
+		return nil //nolint:nilerr // git skips an include it cannot read
+	}
+	cmd := exec.CommandContext(ctx, "git", "config", "--file", file, "--list", "--name-only") //nolint:gosec // fixed program, the path is an argument
+	cmd.Dir = dir
+	cmd.Env = baseEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		// git cannot parse it, so neither can the check: refuse.
+		return unsafeConfigError{key: "include.path"}
+	}
+	for _, key := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if key == "" || !localCommandKey(key, network) {
+			continue
+		}
+		if strings.EqualFold(key, "core.fsmonitor") && fileBoolConfig(ctx, dir, file, key) {
+			continue
+		}
+		return unsafeConfigError{key: key}
+	}
+	for _, inc := range includes(ctx, dir, "--file", file) {
+		if err := checkIncluded(ctx, dir, inc, network, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fileBoolConfig reports whether every value of key in file is a boolean.
+func fileBoolConfig(ctx context.Context, dir, file, key string) bool {
+	cmd := exec.CommandContext(ctx, "git", "config", "--file", file, "--get-all", key) //nolint:gosec // fixed program, the path is an argument
+	cmd.Dir = dir
+	cmd.Env = baseEnv()
+	out, err := cmd.Output()
+	return err == nil && allBooleans(string(out))
+}
+
+// allBooleans reports whether every line of out is a git boolean.
+func allBooleans(out string) bool {
+	for _, v := range strings.Split(strings.TrimSpace(out), "\n") {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true", "false", "yes", "no", "on", "off", "1", "0", "":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // boolConfig reports whether every value of key that git would read in dir
@@ -171,17 +277,7 @@ func boolConfig(ctx context.Context, dir, key string) bool {
 	cmd.Dir = dir
 	cmd.Env = baseEnv()
 	out, err := cmd.Output()
-	if err != nil {
-		return false
-	}
-	for _, v := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		switch strings.ToLower(strings.TrimSpace(v)) {
-		case "true", "false", "yes", "no", "on", "off", "1", "0", "":
-		default:
-			return false
-		}
-	}
-	return true
+	return err == nil && allBooleans(string(out))
 }
 
 func networkCommand(args []string) bool {

@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A repository whose git configuration uses `includeIf`, as `actions/checkout` writes for its credentials, is read as a repository again. In 0.2.1 it was scanned as a plain directory, so the Action's `diff-base` failed with exit code 2. Every file the repository's own configuration includes, under any condition and at any depth, is now checked for keys that name a program, and a repository with one is still refused.
+- `docs/PRIVACY.md` lists `Authorization` values, says where the values the infrastructure checks report are hidden, and says redaction is best-effort.
+
 ## [0.2.1] - 2026-11-29
 
 Upgrading from 0.2.0: these changes can turn a passing job into a failing one, or change what a run reads.

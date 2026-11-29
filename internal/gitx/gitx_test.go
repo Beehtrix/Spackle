@@ -102,7 +102,7 @@ func TestRepositoryConfigThatRunsProgramsIsRefused(t *testing.T) {
 		t.Fatalf("push err = %v", err)
 	}
 	for key, want := range map[string]bool{
-		"include.path": false, "includeIf.onbranch:spackle/**.path": true, "includeif.gitdir:**/worktrees/**.path": true,
+		"include.path": false, "includeIf.onbranch:spackle/**.path": false, "includeif.gitdir:**/worktrees/**.path": false,
 		"filter.lfs.process": true, "diff.pdf.textconv": true, "diff.external": true, "merge.ours.driver": true,
 		"core.sshCommand": false, "user.email": false, "diff.renames": false, "filter.x.required": false,
 	} {
@@ -163,6 +163,34 @@ func TestIncludesAndBooleanFsmonitor(t *testing.T) {
 	git(t, dir, "config", "core.fsmonitor", "touch ran")
 	if _, err := run(context.Background(), dir, "push", "origin", "main"); !errors.Is(err, ErrUnsafeConfig) {
 		t.Fatalf("an fsmonitor program was not refused before a push: %v", err)
+	}
+}
+
+// A conditional include is judged by what the included file sets, under
+// any condition: actions/checkout's credentials include (an extra header)
+// is fine; one that adds a program on a branch Spackle creates is refused
+// before that branch exists, and so is one nested in a plain include.
+func TestConditionalIncludesAreReadWhateverTheCondition(t *testing.T) {
+	ctx := context.Background()
+	dir := newRepo(t)
+	other := t.TempDir()
+	writeFile(t, other, "creds.config", "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic eA==\n")
+	gitDir := filepath.ToSlash(filepath.Join(dir, ".git"))
+	git(t, dir, "config", "includeIf.gitdir:"+gitDir+".path", filepath.ToSlash(filepath.Join(other, "creds.config")))
+	git(t, dir, "config", "includeIf.gitdir:"+gitDir+"/worktrees/*.path", filepath.ToSlash(filepath.Join(other, "creds.config")))
+	if err := checkLocalConfig(ctx, dir, true); err != nil {
+		t.Fatalf("the checkout credentials include was refused: %v", err)
+	}
+	writeFile(t, other, "branch.config", "[filter \"x\"]\n\tclean = touch ran\n")
+	git(t, dir, "config", "includeIf.onbranch:spackle/**.path", filepath.ToSlash(filepath.Join(other, "branch.config")))
+	if err := checkLocalConfig(ctx, dir, false); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("a program behind a branch condition was not refused: %v", err)
+	}
+	git(t, dir, "config", "--unset", "includeIf.onbranch:spackle/**.path")
+	writeFile(t, other, "outer.config", "[includeIf \"onbranch:spackle/**\"]\n\tpath = branch.config\n")
+	git(t, dir, "config", "include.path", filepath.ToSlash(filepath.Join(other, "outer.config")))
+	if err := checkLocalConfig(ctx, dir, false); !errors.Is(err, ErrUnsafeConfig) {
+		t.Fatalf("a program in a nested conditional include was not refused: %v", err)
 	}
 }
 
