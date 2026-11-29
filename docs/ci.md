@@ -25,15 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: TMHSDigital/Spackle@v0.2.1
+      - uses: TMHSDigital/Spackle@v0.2.2
         with:
-          version: v0.2.1
+          version: v0.2.2
           fail-on: high
 ```
 
 `contents: read` lets the job check out the code. `security-events: write` lets it upload the SARIF report to code scanning. Nothing else is needed.
 
-`uses: TMHSDigital/Spackle@v0.2.1` pins the action's own steps. The `version` input chooses which Spackle release those steps install, and its default is `latest`. Set both to the same tag when you want the run to be repeatable.
+`uses: TMHSDigital/Spackle@v0.2.2` pins the action's own steps. The `version` input chooses which Spackle release those steps install, and its default is `latest`. Set both to the same tag when you want the run to be repeatable.
 
 What the action does, in order:
 
@@ -51,7 +51,7 @@ Release archives exist for Linux, macOS and Windows runners on x64 and arm64.
 | Input | Default | Meaning |
 | :--- | :--- | :--- |
 | `path` | `.` | Directory to scan, relative to the workspace |
-| `version` | `latest` | Spackle release to install, for example `v0.2.1`. `latest` resolves the newest release |
+| `version` | `latest` | Spackle release to install, for example `v0.2.2`. `latest` resolves the newest release |
 | `fail-on` | `high` | Lowest severity that fails the job: `critical`, `high`, `medium`, `low` or `never`. It is always passed to the scan, so `fail_on` in a committed `spackle.toml` does not apply in the Action |
 | `fail-on-confidence` | empty | Lowest confidence a finding needs to count toward `fail-on`: `plausible` (every finding), `high` or `demonstrated`. Empty uses `fail_on_confidence` from a committed `spackle.toml`, whose default is `plausible` |
 | `upload-sarif` | `true` | Upload the SARIF report to code scanning. Needs `security-events: write` |
@@ -82,7 +82,7 @@ Give the step an `id` to read them:
 
 ```yaml
       - id: spackle
-        uses: TMHSDigital/Spackle@v0.2.1
+        uses: TMHSDigital/Spackle@v0.2.2
         with:
           fail-on: never
       - run: echo "Spackle exited ${{ steps.spackle.outputs.exit-code }}"
@@ -93,9 +93,9 @@ Give the step an `id` to read them:
 Set `provider` and `model`, and pass the key through `env` from a repository secret. The action never takes a key as an input: Spackle reads keys only from environment variables.
 
 ```yaml
-      - uses: TMHSDigital/Spackle@v0.2.1
+      - uses: TMHSDigital/Spackle@v0.2.2
         with:
-          version: v0.2.1
+          version: v0.2.2
           provider: anthropic
           model: claude-opus-5-5
           budget-usd: '2'
@@ -125,9 +125,9 @@ By default a scan reports on the whole path, so the first pull request on an exi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: TMHSDigital/Spackle@v0.2.1
+      - uses: TMHSDigital/Spackle@v0.2.2
         with:
-          version: v0.2.1
+          version: v0.2.2
           fail-on: high
           diff-base: ${{ github.event.pull_request.base.sha }}
 ```
@@ -160,7 +160,7 @@ With the [pre-commit](https://pre-commit.com) framework, add the hook from this 
 ```yaml
 repos:
   - repo: https://github.com/TMHSDigital/Spackle
-    rev: v0.2.1
+    rev: v0.2.2
     hooks:
       - id: spackle
 ```

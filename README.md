@@ -281,7 +281,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: TMHSDigital/Spackle@v0.2.1
+      - uses: TMHSDigital/Spackle@v0.2.2
         with:
           fail-on: high
 ```
@@ -297,7 +297,7 @@ Three ways to put the gate on an existing codebase without failing on everything
 ```yaml
 repos:
   - repo: https://github.com/TMHSDigital/Spackle
-    rev: v0.2.1
+    rev: v0.2.2
     hooks:
       - id: spackle
 ```

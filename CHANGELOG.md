@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-29
+
 ### Fixed
 
 - A repository whose git configuration uses `includeIf`, as `actions/checkout` writes for its credentials, is read as a repository again. In 0.2.1 it was scanned as a plain directory, so the Action's `diff-base` failed with exit code 2. Every file the repository's own configuration includes, under any condition and at any depth, is now checked for keys that name a program, and a repository with one is still refused.
@@ -218,7 +220,8 @@ The first release.
 - A target directory that sits inside an unrelated git repository is no longer treated as part of it: fix branches are created only when the fixed files are tracked, and the recorded commit only when the target has tracked files.
 - `git show` is called with text conversion and external diff disabled, so a repository's own git configuration cannot run a program when history is read.
 
-[Unreleased]: https://github.com/TMHSDigital/Spackle/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/TMHSDigital/Spackle/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/TMHSDigital/Spackle/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/TMHSDigital/Spackle/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/TMHSDigital/Spackle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/TMHSDigital/Spackle/releases/tag/v0.1.0
