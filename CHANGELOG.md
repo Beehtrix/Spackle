@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `spackle verify` runs the stored proofs of a run only if this user made it on this machine. Each run now gets an `origin` file, an HMAC of its id under a key Spackle keeps in your configuration directory (`spackle/run-key` under `%AppData%`, `~/.config` or `~/Library/Application Support`). A run folder that arrived any other way, or one made before this release, is refused: scan again and verify the new run. The scanned directory must be the current directory or inside it once symbolic links and junctions are resolved.
+- A recorded fix patch hides every secret value of the original file wherever the new content holds it, not only where a redaction rule recognizes it.
+- Credentials that the Dockerfile, Kubernetes and Terraform checks report are hidden everywhere they appear afterwards, in any form (continuation lines, several pairs on a line, flow maps, escaped quotes), and an `Authorization` value is redacted in code forms (`Header.Set("Authorization", ...)`, `setRequestHeader`, `=>`), for more schemes, and without a scheme.
+- The scope check for a running target refuses any percent sequence left after one decode, paths that are not valid UTF-8, and dot segments disguised with control characters, white space on either side, or look-alike dots.
+- Response headers whose name marks a credential are masked for more names (`X-Csrf`, `X-Sid`, `X-Access-Key`, `X-Request-Signature` and others), and the query values of `Location`, `Content-Location`, `Refresh` and `Link` are masked.
+- git runs with lazy fetching off, a partial clone's remote programs are checked for every command, and a git URL with a credential in it is cloned without asking a credential helper, so none stores it. Errors and the target display drop a password even when it holds a raw `@` or `/`.
+- The seeder status names every `.semgrepignore` and `.gitleaksignore` the scanners read from the target, at any depth.
+- `base_url` must be an absolute http or https URL with no white space or control characters, and an endpoint that cannot be made into a request is not repeated in the error.
+
 ## [0.2.0] - 2026-11-28
 
 Upgrading from 0.1.0: these changes can turn a passing job into a failing one, or change what a run reads.
