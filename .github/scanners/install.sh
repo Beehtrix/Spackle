@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# install.sh <bin dir> <names>
+#
+# Installs external scanners at the versions pinned in pins.env next to
+# this script, into <bin dir>. <names> is a list of gitleaks, hadolint,
+# osv-scanner, trivy and semgrep, separated by commas or spaces, or "all".
+# The caller puts <bin dir> on PATH.
+#
+# gitleaks, hadolint, osv-scanner and Trivy are release files downloaded
+# with gh (set GH_TOKEN) and checked against the pinned SHA-256 before they
+# are extracted or installed; a file that does not match stops the install.
+# Semgrep is installed from PyPI by its pinned version with pipx, which
+# checks no hash. The release files are the Linux x64 builds, so any other
+# runner is refused.
+#
+# Used by the GitHub Action (action.yml, the scanners input) and by
+# .github/workflows/scanners.yml, so both install the same files.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=pins.env
+. "${here}/pins.env"
+
+if [ "$#" -ne 2 ]; then
+  echo "usage: install.sh <bin dir> <names>" >&2
+  exit 2
+fi
+bin="$1"
+known="gitleaks hadolint osv-scanner trivy semgrep"
+
+# The list is split on commas and white space. Splitting with read keeps
+# a name such as * from being expanded as a file pattern.
+IFS=$', \t\n' read -r -d '' -a names <<< "$2" || true
+want=()
+add() {
+  local w
+  for w in ${want[@]+"${want[@]}"}; do
+    if [ "${w}" = "$1" ]; then return; fi
+  done
+  want+=("$1")
+}
+for name in ${names[@]+"${names[@]}"}; do
+  case "${name}" in
+    '') ;;
+    all) for k in ${known}; do add "${k}"; done ;;
+    gitleaks | hadolint | osv-scanner | trivy | semgrep) add "${name}" ;;
+    *)
+      echo "::error::Unknown scanner '${name}'. The scanners are gitleaks, hadolint, osv-scanner, trivy and semgrep, or all."
+      exit 2
+      ;;
+  esac
+done
+if [ "${#want[@]}" -eq 0 ]; then
+  echo "::error::No scanner named in '$2'. The scanners are gitleaks, hadolint, osv-scanner, trivy and semgrep, or all."
+  exit 2
+fi
+
+os="$(uname -s)"
+arch="$(uname -m)"
+if [ "${os}" != Linux ] || [ "${arch}" != x86_64 ]; then
+  echo "::error::The pinned scanners are Linux x64 builds and this runner is ${os} ${arch}. Run them on a Linux x64 runner, or install them yourself and leave the scanners input empty."
+  exit 2
+fi
+
+mkdir -p "${bin}"
+dl="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/spackle-scanner-downloads.XXXXXX")"
+trap 'rm -rf "${dl}"' EXIT
+
+# fetch <repository> <tag> <file> <sha256>: download one release file and
+# stop unless it is the file the hash was recorded for.
+fetch() {
+  gh release download "$2" --repo "$1" --pattern "$3" --dir "${dl}" --clobber
+  if ! echo "$4  ${dl}/$3" | sha256sum -c --status -; then
+    echo "::error::$3 of $1 $2 does not match the SHA-256 pinned in .github/scanners/pins.env. Nothing from it was installed."
+    exit 1
+  fi
+}
+
+for name in "${want[@]}"; do
+  case "${name}" in
+    gitleaks)
+      f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+      fetch gitleaks/gitleaks "v${GITLEAKS_VERSION}" "${f}" "${GITLEAKS_SHA256}"
+      tar -xzf "${dl}/${f}" -C "${bin}" gitleaks
+      ;;
+    hadolint)
+      fetch hadolint/hadolint "v${HADOLINT_VERSION}" hadolint-linux-x86_64 "${HADOLINT_SHA256}"
+      install -m 0755 "${dl}/hadolint-linux-x86_64" "${bin}/hadolint"
+      ;;
+    osv-scanner)
+      fetch google/osv-scanner "v${OSV_SCANNER_VERSION}" osv-scanner_linux_amd64 "${OSV_SCANNER_SHA256}"
+      install -m 0755 "${dl}/osv-scanner_linux_amd64" "${bin}/osv-scanner"
+      ;;
+    trivy)
+      f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+      fetch aquasecurity/trivy "v${TRIVY_VERSION}" "${f}" "${TRIVY_SHA256}"
+      tar -xzf "${dl}/${f}" -C "${bin}" trivy
+      ;;
+    semgrep)
+      # The virtual environment and the semgrep link stay under <bin dir>,
+      # so nothing is added to the runner's own PATH.
+      PIPX_HOME="${bin}/.pipx" PIPX_BIN_DIR="${bin}" pipx install --force "semgrep==${SEMGREP_VERSION}"
+      ;;
+  esac
+  echo "Installed ${name}."
+done

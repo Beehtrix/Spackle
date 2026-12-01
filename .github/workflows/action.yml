@@ -13,6 +13,7 @@ on:
       - internal/engine/**
       - internal/gitx/**
       - .goreleaser.yaml
+      - .github/scanners/**
       - .github/workflows/action.yml
   pull_request:
     paths:
@@ -21,6 +22,7 @@ on:
       - internal/engine/**
       - internal/gitx/**
       - .goreleaser.yaml
+      - .github/scanners/**
       - .github/workflows/action.yml
 
 permissions: read-all
@@ -160,6 +162,69 @@ jobs:
           spackle-dir: ${{ runner.temp }}/spackle-bin
           upload-sarif: 'false'
           diff-base: no-such-revision
+      # The scanners input installs the pinned scanners for the scan step.
+      # gitleaks and hadolint need no network database. The release files
+      # are Linux x64 builds, so on the other runners the input must fail.
+      - name: Pinned scanners
+        id: scanners
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/demo-app
+          spackle-dir: ${{ runner.temp }}/spackle-bin
+          upload-sarif: 'false'
+          fail-on: never
+          scanners: gitleaks,hadolint
+      - name: Check that the pinned scanners ran
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.scanners.outcome }}
+          CODE: ${{ steps.scanners.outputs.exit-code }}
+          SARIF: ${{ steps.scanners.outputs.sarif }}
+        run: |
+          set -euo pipefail
+          if [ "${RUNNER_OS}" != Linux ]; then
+            test "${OUTCOME}" = failure || { echo "::error::the scanners input succeeded on ${RUNNER_OS}, want a failure"; exit 1; }
+            test -z "${CODE}" || { echo "::error::the scan ran (exit-code '${CODE}') after the scanners failed to install"; exit 1; }
+            exit 0
+          fi
+          test "${CODE}" = 0 || { echo "::error::exit-code is '${CODE}', want 0"; exit 1; }
+          report="$(dirname "${SARIF}")/report.json"
+          . .github/scanners/pins.env
+          # ran <name> <version>: the report shows the scanner available at
+          # the pinned version, with no error.
+          ran() {
+            if ! jq -e --arg n "$1" --arg v "$2" \
+              '.coverage.seeders[] | select(.name == $n) | .available and .version == $v and (.error // "") == ""' \
+              "${report}" > /dev/null; then
+              echo "::error::the report does not show $1 $2 as run"
+              jq '.coverage.seeders' "${report}"
+              exit 1
+            fi
+            echo "$1 $2 ran."
+          }
+          ran gitleaks "${GITLEAKS_VERSION}"
+          ran hadolint "${HADOLINT_VERSION}"
+          # The scanners were on PATH for the scan step only.
+          if command -v gitleaks > /dev/null; then echo "::error::gitleaks is on PATH after the action"; exit 1; fi
+      - name: An unknown scanner fails the job
+        id: badscanner
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/demo-app
+          spackle-dir: ${{ runner.temp }}/spackle-bin
+          upload-sarif: 'false'
+          fail-on: never
+          scanners: gitleaks,no-such-scanner
+      - name: Check the unknown scanner
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.badscanner.outcome }}
+          CODE: ${{ steps.badscanner.outputs.exit-code }}
+        run: |
+          test "${OUTCOME}" = failure || { echo "::error::an unknown scanner name did not fail the action"; exit 1; }
+          test -z "${CODE}" || { echo "::error::the scan ran (exit-code '${CODE}') with an unknown scanner name"; exit 1; }
       - name: Assert the exit codes
         shell: bash
         env:

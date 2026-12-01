@@ -31,9 +31,10 @@ func TestParseVersion(t *testing.T) {
 }
 
 // TestedVersions is the one Go table of tested scanner versions. It names
-// every external scanner and equals the pins the scanners workflow
-// installs, so the warning in spackle doctor tracks what CI tests.
-func TestTestedVersionsMatchTheScannersWorkflow(t *testing.T) {
+// every external scanner and equals the pins in .github/scanners/pins.env,
+// which the scanners workflow and the Action install, so the warning in
+// spackle doctor tracks what CI tests.
+func TestTestedVersionsMatchTheScannerPins(t *testing.T) {
 	var names []string
 	for _, s := range External() {
 		names = append(names, s.Name())
@@ -44,12 +45,12 @@ func TestTestedVersionsMatchTheScannersWorkflow(t *testing.T) {
 	if len(TestedVersions) != len(names) {
 		t.Errorf("TestedVersions names %d scanners, External has %d (%v)", len(TestedVersions), len(names), names)
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "scanners.yml"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "scanners", "pins.env"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	pins := map[string]string{}
-	for _, m := range regexp.MustCompile(`(?m)^\s+([A-Z_]+)_VERSION:\s*([0-9.]+)\s*$`).FindAllStringSubmatch(string(raw), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^([A-Z_]+)_VERSION=([0-9.]+)\r?$`).FindAllStringSubmatch(string(raw), -1) {
 		pins[strings.ReplaceAll(strings.ToLower(m[1]), "_", "-")] = m[2]
 	}
 	var keys []string
@@ -58,11 +59,11 @@ func TestTestedVersionsMatchTheScannersWorkflow(t *testing.T) {
 	}
 	sort.Strings(keys)
 	if len(pins) != len(TestedVersions) {
-		t.Fatalf("scanners.yml pins %v, TestedVersions has %v", keys, TestedVersions)
+		t.Fatalf("pins.env pins %v, TestedVersions has %v", keys, TestedVersions)
 	}
 	for name, v := range pins {
 		if TestedVersions[name] != v {
-			t.Errorf("%s: scanners.yml pins %s, TestedVersions says %q", name, v, TestedVersions[name])
+			t.Errorf("%s: pins.env pins %s, TestedVersions says %q", name, v, TestedVersions[name])
 		}
 	}
 }

@@ -5,8 +5,9 @@ name: tool-versions
 # with the tool's latest release once a week and fails when one is behind.
 #
 # It does the same for the scanner versions pinned in
-# .github/workflows/scanners.yml (GitHub releases, and PyPI for Semgrep),
-# so the scanners job does not keep testing old releases.
+# .github/scanners/pins.env (GitHub releases, and PyPI for Semgrep), so the
+# scanners job does not keep testing old releases and the Action does not
+# keep installing them.
 #
 # It also checks the default sandbox images, which are the DefaultImage
 # string literals in internal/lang/lang.go: the job fails when one of them
@@ -20,7 +21,7 @@ on:
     paths:
       - .github/tool-versions.env
       - .github/workflows/tool-versions.yml
-      - .github/workflows/scanners.yml
+      - .github/scanners/pins.env
       - internal/lang/lang.go
 
 permissions: read-all
@@ -58,9 +59,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          wf=.github/workflows/scanners.yml
-          # pin <NAME>: the value of NAME in the env block of scanners.yml.
-          pin() { sed -n "s/^ *$1: *//p" "${wf}" | head -n 1; }
+          wf=.github/scanners/pins.env
+          # pin <NAME>: the value of NAME in pins.env.
+          pin() { sed -n "s/^$1=//p" "${wf}" | head -n 1; }
           behind=0
           report() {
             if [ "$2" = "$3" ]; then

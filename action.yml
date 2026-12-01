@@ -76,6 +76,16 @@ inputs:
       quotes are not interpreted: a value with a quote character is refused.
     required: false
     default: ''
+  scanners:
+    description: >-
+      External scanners to install before the scan, at the versions and SHA-256
+      hashes pinned in .github/scanners/pins.env of this action: a comma-separated
+      list of gitleaks, hadolint, osv-scanner, trivy and semgrep, or "all". Each
+      download is checked against its pinned hash before it is installed, and a
+      mismatch or an unknown name fails the job. Linux x64 runners only. Empty
+      installs none, and the scan runs whichever scanners the runner already has.
+    required: false
+    default: ''
   spackle-dir:
     description: >-
       Directory that already holds a spackle binary. When set, no release is downloaded
@@ -83,7 +93,7 @@ inputs:
     required: false
     default: ''
   github-token:
-    description: Token used to download the release and verify its provenance.
+    description: Token used to download the release, verify its provenance, and download the scanners named in scanners.
     required: false
     default: ${{ github.token }}
 
@@ -167,6 +177,20 @@ runs:
         fi
         echo "${dir}" >> "${GITHUB_PATH}"
 
+    - name: Install the scanners
+      id: scanners
+      if: ${{ inputs.scanners != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        SCANNERS: ${{ inputs.scanners }}
+        INSTALL: ${{ github.action_path }}/.github/scanners/install.sh
+      run: |
+        set -euo pipefail
+        dir="${RUNNER_TEMP}/spackle-scanners"
+        bash "${INSTALL}" "${dir}" "${SCANNERS}"
+        echo "dir=${dir}" >> "${GITHUB_OUTPUT}"
+
     - name: Scan
       id: scan
       shell: bash
@@ -182,8 +206,12 @@ runs:
         SPACKLE_DIFF_BASE: ${{ inputs.diff-base }}
         SPACKLE_DIFF_SCOPE: ${{ inputs.diff-scope }}
         SPACKLE_ARGS: ${{ inputs.args }}
+        SPACKLE_SCANNERS_DIR: ${{ steps.scanners.outputs.dir }}
       run: |
         set -uo pipefail
+        # The scanners installed by the step above are on PATH for this
+        # step only.
+        if [ -n "${SPACKLE_SCANNERS_DIR}" ]; then export PATH="${SPACKLE_SCANNERS_DIR}:${PATH}"; fi
         out="${RUNNER_TEMP}/spackle-report"
         # Inputs are passed through the environment and as separate
         # arguments, never interpolated into this script.

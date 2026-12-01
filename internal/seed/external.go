@@ -253,7 +253,7 @@ func External() []Seeder {
 func (e *external) Name() string { return e.name }
 
 // TestedVersions are the scanner versions the adapters are tested
-// against: the pins of .github/workflows/scanners.yml, which a test keeps
+// against: the pins of .github/scanners/pins.env, which a test keeps
 // equal to this table. Another version may rename a flag or a field, and
 // the adapter would then read nothing from it.
 var TestedVersions = map[string]string{
