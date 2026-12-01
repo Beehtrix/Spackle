@@ -95,6 +95,8 @@ type debugRun struct {
 	seq int64
 	// evidence lists the evidence file of every sandbox run, in order.
 	evidence []string
+	// baseline is nil until the suite has been run on the unmodified code.
+	baseline *bool
 }
 
 // Debug starts from a failing test or an issue description, reproduces the
@@ -384,8 +386,9 @@ func noTestMatched(cmd []string, res sandbox.Result) bool {
 // For a test that is a non-zero exit or a timeout. For an issue script it is
 // the marker, which the script prints only when it observed the problem:
 // any sight of it counts, whatever the exit code, so this is deliberately
-// looser than agent.JudgeProof. The callers that must not take a hung or
-// killed script for an answer check Inconclusive first.
+// looser than agent.JudgeProof. Only bisect uses it on a script, and checks
+// Inconclusive first so a hung or killed script is not taken for an answer.
+// A candidate fix is judged by agent.FixCheck instead, with JudgeProof.
 func (d *debugRun) stillFails(rep reproduction, res sandbox.Result) bool {
 	if rep.poc != nil {
 		return !res.TimedOut && strings.Contains(res.Stdout+res.Stderr, rep.poc.Marker)
@@ -721,64 +724,50 @@ func (d *debugRun) failureText(rep reproduction, bisect string) string {
 	return b.String()
 }
 
-// check verifies one candidate fix in the sandbox, on a copy of the target
-// with the patched files: the changed files compile, the reproduction no
-// longer fails, and the project's own tests pass when it has a test command.
+// check verifies one candidate fix with agent.FixCheck, the check the scan
+// fixer uses: the changed files compile, the reproduction no longer shows
+// the failure (a script judged by agent.JudgeProof, a test by its exit
+// status), and the suite policy is the fixer's. The suite is run once on
+// the unmodified code, before the first candidate; a patch that breaks a
+// suite that passed there is rejected, and a suite that failed there is not
+// used, which the verification sentence says.
 func (d *debugRun) check(rep reproduction) agent.Check {
-	return func(ctx context.Context, files map[string]string) (problem, verification string, verified bool, err error) {
-		names := make([]string, 0, len(files))
-		for n := range files {
-			names = append(names, n)
+	return func(ctx context.Context, c agent.Candidate) (problem, verification string, verified bool, err error) {
+		suite, pass, err := d.baselineTests(ctx)
+		if err != nil {
+			return "", "", false, err
 		}
-		sort.Strings(names)
-		var checked []string
-		proofLang, _ := proglang.Lookup(d.lang)
-		if cmd := proofLang.CompileCheck(names); cmd != nil {
-			res, _, rerr := d.run(ctx, "fix-compile", cmd, files, d.root)
-			if rerr != nil {
-				return "", "", false, rerr
-			}
-			if res.ExitCode != 0 || res.TimedOut {
-				return "the patched code does not compile or parse:\n" + sandboxOutput(res, files, 1200), "", false, nil
-			}
-			checked = append(checked, "the changed files compile")
+		fc := agent.FixCheck{Box: d.box, Language: d.lang, Image: d.image, PoC: rep.poc, Script: true, TestCmd: suite, BaselineTestsPass: pass}
+		if rep.poc == nil {
+			fc.FailingTest, fc.TestName = rep.command, d.test
 		}
-
-		res, _, rerr := d.rerun(ctx, "fix-verify", rep, files, d.root)
-		if rerr != nil {
-			return "", "", false, rerr
-		}
-		if rep.poc != nil && res.Inconclusive() {
-			return "the reproduction script " + agent.InconclusiveWhy(res) + " against the patched code, so it does not show that the cause is gone. The patch must leave the program running normally", "", false, nil
-		}
-		if d.stillFails(rep, res) {
-			if rep.poc != nil {
-				return "the reproduction script still shows the problem against the patched code, so the cause is still there:\n" + sandboxOutput(res, files, 1200), "", false, nil
-			}
-			return fmt.Sprintf("the test %s still fails against the patched code (%s):\n%s", d.test, sandboxResult(res), sandboxOutput(res, files, 1200)), "", false, nil
-		}
-		if rep.poc != nil {
-			checked = append(checked, "the reproduction no longer shows the problem")
-		} else {
-			checked = append(checked, "the test "+d.test+" now passes")
-		}
-
-		// The suite command is the operator's [test] command or one of a
-		// fixed set the mapper chooses; it is never taken from target content.
-		if suite := suiteCommand(d.r.cfg.Test, d.m.Tests); len(suite) > 0 {
-			res, ev, rerr := d.run(ctx, "fix-tests", suite, files, d.root)
-			if rerr != nil {
-				return "", "", false, rerr
-			}
-			if res.ExitCode != 0 || res.TimedOut {
-				return "", "unverified: the failure is fixed but the full test suite does not pass; check " + ev, false, nil
-			}
-			checked = append(checked, "the full test suite passes")
-		} else {
-			checked = append(checked, "no test suite was found to run")
-		}
-		return "", "verified: " + strings.Join(checked, "; "), true, nil
+		return fc.Check()(ctx, c)
 	}
+}
+
+// baselineTests runs the project's suite once on the unmodified code. The
+// suite command is the operator's [test] command or one of a fixed set the
+// mapper chooses; it is never taken from target content. A run that fails
+// for a reason other than the budget leaves the suite unused, as in a scan.
+func (d *debugRun) baselineTests(ctx context.Context) (cmd []string, pass bool, err error) {
+	cmd = suiteCommand(d.r.cfg.Test, d.m.Tests)
+	if len(cmd) == 0 {
+		return nil, false, nil
+	}
+	if d.baseline != nil {
+		return cmd, *d.baseline, nil
+	}
+	d.r.say("Running the project's tests once as a baseline")
+	res, _, err := d.run(ctx, "tests-baseline", cmd, nil, d.root)
+	if err != nil {
+		if errors.Is(err, budget.ErrExhausted) {
+			return nil, false, err
+		}
+		return nil, false, nil
+	}
+	ok := res.ExitCode == 0 && !res.TimedOut
+	d.baseline = &ok
+	return cmd, ok, nil
 }
 
 var debugSeverity = finding.Severity{Label: "none", Unscored: true, Reasoning: "A functional bug found in debug mode; not scored as a vulnerability."}

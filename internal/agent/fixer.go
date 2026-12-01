@@ -7,14 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"sort"
 	"strings"
 
 	"github.com/TMHSDigital/spackle/internal/agent/tools"
 	"github.com/TMHSDigital/spackle/internal/diffx"
 	"github.com/TMHSDigital/spackle/internal/envelope"
 	"github.com/TMHSDigital/spackle/internal/finding"
-	"github.com/TMHSDigital/spackle/internal/lang"
 	"github.com/TMHSDigital/spackle/internal/redact"
 	"github.com/TMHSDigital/spackle/internal/textx"
 	"github.com/TMHSDigital/spackle/internal/walk"
@@ -251,96 +249,24 @@ func Fix(ctx context.Context, r *Runner, parent int64, sealer *envelope.Sealer, 
 	return res, nil
 }
 
-// verifyFix parses a fixer reply and checks it in the sandbox. A non-empty
-// problem means the patch is rejected and why.
+// verifyFix parses a fixer reply and checks it in the sandbox with the
+// shared FixCheck. A non-empty problem means the patch is rejected and why.
 func verifyFix(ctx context.Context, box *Box, in FixInput, replyText string) (problem string, files map[string]string, patch, verification string, verified bool, err error) {
 	var reply fixerReply
 	if derr := decodeReply(replyText, &reply); derr != nil {
 		return derr.Error(), nil, "", "", false, nil
 	}
-	files, originals, lerr := loadOriginals(box.Root, reply.Files)
-	if lerr != nil {
-		return lerr.Error(), nil, "", "", false, nil
+	c, lines, problem := buildCandidate(box.Root, reply.Files)
+	if problem == "" {
+		problem = patchTooLarge(lines, "finding", "flaw")
 	}
-	names := make([]string, 0, len(files))
-	for n := range files {
-		names = append(names, n)
+	if problem != "" {
+		return problem, nil, "", "", false, nil
 	}
-	sort.Strings(names)
-	patch = storedPatch(names, originals, files)
-	added, removed := diffx.Stat(patch)
-	if added+removed > 400 {
-		return fmt.Sprintf("the patch changes %d lines; a fix for one finding should be far smaller. Change only what removes the flaw", added+removed), nil, "", "", false, nil
+	check := FixCheck{Box: box, Language: in.Language, Image: in.Image, PoC: in.PoC, TestCmd: in.TestCmd, BaselineTestsPass: in.BaselineTestsPass}
+	problem, verification, verified, err = check.Check()(ctx, c)
+	if err != nil || problem != "" {
+		return problem, nil, "", "", false, err
 	}
-
-	var checked []string
-	// A cheap compile check guards against a "fix" that only stops the
-	// proof by breaking the program.
-	proofLang, _ := lang.Lookup(in.Language)
-	if cmd := proofLang.CompileCheck(names); cmd != nil {
-		run, rerr := box.run(ctx, "fix-compile", in.Image, cmd, files)
-		if rerr != nil {
-			return "", nil, "", "", false, rerr
-		}
-		if run.ExitCode != 0 || run.TimedOut {
-			out := hideAllKnownSecrets(originals, strings.TrimSpace(run.Stdout+"\n"+run.Stderr))
-			return "the patched code does not compile or parse:\n" + textx.Clip(out, 1200), nil, "", "", false, nil
-		}
-		checked = append(checked, "the changed files compile")
-	}
-
-	proofClosed := false
-	if in.PoC != nil {
-		withPoC := map[string]string{}
-		for k, v := range files {
-			withPoC[k] = v
-		}
-		for k, v := range in.PoC.Files {
-			withPoC[k] = v
-		}
-		run, rerr := box.run(ctx, "fix-verify", in.Image, in.PoC.Command, withPoC)
-		if rerr != nil {
-			return "", nil, "", "", false, rerr
-		}
-		switch JudgeProof(run, in.PoC.Marker) {
-		case ProofInconclusive:
-			if !run.Inconclusive() {
-				// The marker was printed, so the flaw's effect was still
-				// observed, although the proof then failed.
-				return "the proof of concept " + InconclusiveWhy(run) + " against the patched code: the flaw's effect was still observed, so the flaw is still there", nil, "", "", false, nil
-			}
-			// A proof that hangs or is killed shows nothing either way.
-			// Counting it as "no longer succeeds" would accept a patch
-			// that merely breaks the program.
-			return "the proof of concept timed out or was killed against the patched code, so it does not show that the flaw is closed. The patch must leave the program running normally", nil, "", "", false, nil
-		case ProofSucceeded:
-			return "the proof of concept still succeeds against the patched code, so the flaw is still there", nil, "", "", false, nil
-		case ProofNotShown:
-		}
-		proofClosed = true
-		checked = append(checked, "the proof of concept no longer succeeds")
-	}
-
-	switch {
-	case len(in.TestCmd) > 0 && in.BaselineTestsPass:
-		run, rerr := box.run(ctx, "fix-tests", in.Image, in.TestCmd, files)
-		if rerr != nil {
-			return "", nil, "", "", false, rerr
-		}
-		if run.ExitCode != 0 || run.TimedOut {
-			out := hideAllKnownSecrets(originals, strings.TrimSpace(run.Stdout+"\n"+run.Stderr))
-			return "the project's tests passed before the patch and fail after it:\n" + textx.Clip(out, 1500), nil, "", "", false, nil
-		}
-		checked = append(checked, "the test suite still passes")
-	case len(in.TestCmd) > 0:
-		checked = append(checked, "the test suite was not used because it does not pass on the unmodified code")
-	default:
-		checked = append(checked, "no test suite was found to run")
-	}
-
-	summary := strings.Join(checked, "; ")
-	if proofClosed {
-		return "", files, patch, "verified: " + summary, true, nil
-	}
-	return "", files, patch, "unverified: there was no proof of concept to re-run, so the patch is offered but not proven (" + summary + ")", false, nil
+	return "", c.Files, c.Patch, verification, verified, nil
 }

@@ -502,7 +502,7 @@ Your working tree, index and current branch are never changed. Each patch is wri
 
 ## Project test commands
 
-Spackle runs the project's own tests in the sandbox in three places: once on the unmodified code before a scan's fixer checks a patch, after a patch to see that the suite still passes, and in `spackle debug`, where `--test <name>` reproduces one failing test. By default it picks the commands itself from the project's main language:
+Spackle runs the project's own tests in the sandbox in three places: once on the unmodified code before a scan or debug fix is checked, after a patch to see that the suite still passes (only when it passed on the unmodified code), and in `spackle debug`, where `--test <name>` reproduces one failing test. By default it picks the commands itself from the project's main language:
 
 | Language | Whole suite | One test (`--test`) |
 | :--- | :--- | :--- |

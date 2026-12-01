@@ -37,8 +37,14 @@ const (
 type debugRuntime struct {
 	mu   sync.Mutex
 	runs []sandbox.Spec
-	// suiteFails makes the full test suite fail whatever the code is.
-	suiteFails bool
+	// suitePassesOnBug makes the full test suite pass on the unmodified
+	// code, as a suite that does not cover the bug does.
+	suitePassesOnBug bool
+	// suiteBreaksOnPatch makes the full test suite fail against patched code.
+	suiteBreaksOnPatch bool
+	// markerAfterFix makes the reproduction script print its marker and
+	// then exit non-zero against fixed code.
+	markerAfterFix bool
 	// extra is appended to the output of a failing run.
 	extra string
 	// noMatch makes the named test select nothing, as pytest reports it.
@@ -80,9 +86,12 @@ func (d *debugRuntime) Run(_ context.Context, spec sandbox.Spec) (sandbox.Result
 	case strings.Contains(cmd, "py_compile"):
 	case isScript:
 		// The script "prints" itself, marker included, only when the bug is there.
-		if buggy {
+		switch {
+		case buggy:
 			res.Stdout = script
-		} else {
+		case d.markerAfterFix:
+			res.ExitCode, res.Stdout = 1, script
+		default:
 			res.ExitCode, res.Stderr = 1, "AssertionError: add returned the right sum"
 		}
 	case cmd == repro && noTest:
@@ -92,7 +101,7 @@ func (d *debugRuntime) Run(_ context.Context, spec sandbox.Spec) (sandbox.Result
 			res.ExitCode, res.Stderr = 1, "FAILED test_calc.py::T::test_add - AssertionError: -1 != 3\n"+d.extra
 		}
 	case cmd == suite:
-		if buggy || d.suiteFails {
+		if (buggy && !d.suitePassesOnBug) || (patched && d.suiteBreaksOnPatch) {
 			res.ExitCode, res.Stderr = 1, "1 failed"
 		}
 	default:
@@ -263,7 +272,7 @@ func TestDebugTestReproducesDiagnosesFixesAndVerifies(t *testing.T) {
 	if f.Confidence.Level != finding.ConfidenceDemonstrated {
 		t.Fatalf("confidence = %+v", f.Confidence)
 	}
-	want := "verified: the changed files compile; the test test_add now passes; the full test suite passes"
+	want := "verified: the changed files compile; the test test_add now passes; the test suite was not used because it does not pass on the unmodified code"
 	if f.Remediation.Verification != want || f.Remediation.Summary != "Use + in add." || f.Remediation.Why == "" {
 		t.Fatalf("remediation = %+v", f.Remediation)
 	}
@@ -271,10 +280,12 @@ func TestDebugTestReproducesDiagnosesFixesAndVerifies(t *testing.T) {
 	if !strings.Contains(f.Remediation.Patch, "--- a/calc.py") || !strings.Contains(f.Remediation.Patch, "-    return a - b\n+    return a + b") {
 		t.Fatalf("patch:\n%s", f.Remediation.Patch)
 	}
-	if got := strings.Join(rt.purposes(t, res.RunDir), ","); got != "repro,fix-compile,fix-verify,fix-tests" {
+	// The suite is run once on the unmodified code. It fails there, as a
+	// suite holding the failing test does, so it is not used to judge the fix.
+	if got := strings.Join(rt.purposes(t, res.RunDir), ","); got != "repro,tests-baseline,fix-compile,fix-verify" {
 		t.Fatalf("sandbox purposes = %s", got)
 	}
-	if strings.Join(p.Artifacts, ",") != "evidence/01-repro.txt,evidence/02-fix-compile.txt,evidence/03-fix-verify.txt,evidence/04-fix-tests.txt" {
+	if strings.Join(p.Artifacts, ",") != "evidence/01-repro.txt,evidence/02-tests-baseline.txt,evidence/03-fix-compile.txt,evidence/04-fix-verify.txt" {
 		t.Fatalf("artifacts = %v", p.Artifacts)
 	}
 	for _, rel := range append([]string{"findings/" + f.ID + "/finding.json", "findings/" + f.ID + "/fix.patch", "reports/report.md"}, p.Artifacts...) {
@@ -318,7 +329,7 @@ func TestDebugUsesTheConfiguredTestCommands(t *testing.T) {
 	if f.Proof.Command != rt.repro || f.Proof.Status != finding.ProofDemonstrated {
 		t.Fatalf("proof = %+v", f.Proof)
 	}
-	want := "verified: the changed files compile; the test test_add now passes; the full test suite passes"
+	want := "verified: the changed files compile; the test test_add now passes; the test suite was not used because it does not pass on the unmodified code"
 	if f.Status != finding.StatusPatchAvailable || f.Remediation.Verification != want {
 		t.Fatalf("status=%s verification=%q", f.Status, f.Remediation.Verification)
 	}
@@ -376,7 +387,7 @@ func TestDebugFixThatDoesNotMakeTheTestPassIsRejected(t *testing.T) {
 	if f.Proof.Status != finding.ProofDemonstrated || f.Title != "add subtracts instead of adding" {
 		t.Fatalf("proof=%s title=%q", f.Proof.Status, f.Title)
 	}
-	if got := strings.Join(rt.purposes(t, res.RunDir), ","); got != "repro,fix-compile,fix-verify,fix-compile,fix-verify" {
+	if got := strings.Join(rt.purposes(t, res.RunDir), ","); got != "repro,tests-baseline,fix-compile,fix-verify,fix-compile,fix-verify" {
 		t.Fatalf("sandbox purposes = %s", got)
 	}
 	if _, err := os.Stat(filepath.Join(res.RunDir, "findings", f.ID, "fix.patch")); err == nil {
@@ -384,21 +395,63 @@ func TestDebugFixThatDoesNotMakeTheTestPassIsRejected(t *testing.T) {
 	}
 }
 
-func TestDebugFixThatBreaksTheSuiteIsUnverified(t *testing.T) {
-	rt := &debugRuntime{suiteFails: true}
+// The suite policy is the scan fixer's: the suite is run on the unmodified
+// code first, and a patch that breaks a suite that passed there is rejected.
+// Debug used to keep such a patch as unverified.
+func TestDebugFixThatBreaksAPassingSuiteIsRejected(t *testing.T) {
+	rt := &debugRuntime{suitePassesOnBug: true, suiteBreaksOnPatch: true}
+	o := debugOpts(t, debugModel{fix: fixedCalc}.provider(), rt)
+	o.Config.Fix.MaxAttempts = 1
+	res, err := Debug(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := oneFinding(t, res)
+	if f.Status != finding.StatusOpen || f.Remediation.Patch != "" {
+		t.Fatalf("a patch that breaks a passing suite was kept: status=%s patch=%q", f.Status, f.Remediation.Patch)
+	}
+	if v := f.Remediation.Verification; !strings.HasPrefix(v, "no patch: No fix passed verification in 1 attempt(s)") || !strings.Contains(v, "the project's tests passed before the patch and fail after it") {
+		t.Fatalf("verification = %q", v)
+	}
+	if got := strings.Join(rt.purposes(t, res.RunDir), ","); got != "repro,tests-baseline,fix-compile,fix-verify,fix-tests" {
+		t.Fatalf("sandbox purposes = %s", got)
+	}
+}
+
+func TestDebugFixIsHeldToASuiteThatPassedBeforeIt(t *testing.T) {
+	rt := &debugRuntime{suitePassesOnBug: true}
 	res, err := Debug(context.Background(), debugOpts(t, debugModel{fix: fixedCalc}.provider(), rt))
 	if err != nil {
 		t.Fatal(err)
 	}
 	f := oneFinding(t, res)
-	if f.Status != finding.StatusOpen || f.Remediation.Patch == "" {
+	want := "verified: the changed files compile; the test test_add now passes; the test suite still passes"
+	if f.Status != finding.StatusPatchAvailable || f.Remediation.Verification != want {
+		t.Fatalf("status=%s verification=%q", f.Status, f.Remediation.Verification)
+	}
+	if got := strings.Join(rt.purposes(t, res.RunDir), ","); got != "repro,tests-baseline,fix-compile,fix-verify,fix-tests" {
+		t.Fatalf("sandbox purposes = %s", got)
+	}
+}
+
+// A reproduction script that prints its marker against the patched code and
+// then exits non-zero is not "not shown" for agent.JudgeProof, so the patch
+// is not verified.
+func TestDebugFixWhoseScriptStillPrintsTheMarkerIsRejected(t *testing.T) {
+	rt := &debugRuntime{markerAfterFix: true}
+	o := debugOpts(t, debugModel{fix: fixedCalc}.provider(), rt)
+	o.Test, o.Issue = "", "add(1, 2) returns -1 instead of 3."
+	o.Config.Fix.MaxAttempts = 1
+	res, err := Debug(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := oneFinding(t, res)
+	if f.Status != finding.StatusOpen || f.Remediation.Patch != "" {
 		t.Fatalf("status=%s patch=%q", f.Status, f.Remediation.Patch)
 	}
-	if f.Remediation.Verification != "unverified: the failure is fixed but the full test suite does not pass; check evidence/04-fix-tests.txt" {
-		t.Fatalf("verification = %q", f.Remediation.Verification)
-	}
-	if _, err := os.Stat(filepath.Join(res.RunDir, "evidence", "04-fix-tests.txt")); err != nil {
-		t.Fatal(err)
+	if v := f.Remediation.Verification; !strings.Contains(v, "the reproduction script still shows the problem against the patched code") {
+		t.Fatalf("verification = %q", v)
 	}
 }
 
@@ -444,7 +497,7 @@ func TestDebugIssueIsReproducedByScriptAndStaysInsideOneEnvelope(t *testing.T) {
 	if !strings.Contains(f.Remediation.Verification, "the reproduction no longer shows the problem") || !strings.Contains(f.Proof.Summary, "Calls add(1, 2)") {
 		t.Fatalf("verification=%q summary=%q", f.Remediation.Verification, f.Proof.Summary)
 	}
-	if got := strings.Join(rt.purposes(t, res.RunDir), ","); got != "repro,fix-compile,fix-verify,fix-tests" {
+	if got := strings.Join(rt.purposes(t, res.RunDir), ","); got != "repro,tests-baseline,fix-compile,fix-verify" {
 		t.Fatalf("sandbox purposes = %s", got)
 	}
 	// The reproduction is stored like a proof, so verify can re-run it.
@@ -454,7 +507,7 @@ func TestDebugIssueIsReproducedByScriptAndStaysInsideOneEnvelope(t *testing.T) {
 		}
 	}
 	// Every run of the script had the script and nothing else of the model's.
-	if rt.runs[0].Files[reproFile] == "" || len(rt.runs[0].Files) != 1 || rt.runs[2].Files["calc.py"] != fixedCalc || rt.runs[2].Files[reproFile] == "" {
+	if rt.runs[0].Files[reproFile] == "" || len(rt.runs[0].Files) != 1 || rt.runs[3].Files["calc.py"] != fixedCalc || rt.runs[3].Files[reproFile] == "" {
 		t.Fatalf("script runs = %+v", rt.runs)
 	}
 

@@ -157,10 +157,10 @@ func TestDiagnoseFeedsARejectionBackAndComputesThePatch(t *testing.T) {
 	reply := diagnosisJSON(t, map[string]string{"app.py": fixedSearch})
 	f := setup(t, budget.Caps{}, llm.Say(reply), llm.Say(reply))
 	calls := 0
-	check := func(_ context.Context, files map[string]string) (string, string, bool, error) {
+	check := func(_ context.Context, c Candidate) (string, string, bool, error) {
 		calls++
-		if files["app.py"] != fixedSearch {
-			t.Errorf("check got %q", files["app.py"])
+		if c.Files["app.py"] != fixedSearch {
+			t.Errorf("check got %q", c.Files["app.py"])
 		}
 		if calls == 1 {
 			return "the test still fails: AssertionError row missing", "", false, nil
@@ -196,7 +196,7 @@ func TestDiagnoseFeedsARejectionBackAndComputesThePatch(t *testing.T) {
 
 func TestDiagnoseRootCauseOnlyNeverCallsTheCheck(t *testing.T) {
 	f := setup(t, budget.Caps{}, llm.Say(diagnosisJSON(t, map[string]string{"app.py": fixedSearch})))
-	check := func(context.Context, map[string]string) (string, string, bool, error) {
+	check := func(context.Context, Candidate) (string, string, bool, error) {
 		t.Error("the check ran although no fix was wanted")
 		return "", "", false, nil
 	}
@@ -223,7 +223,7 @@ func TestDiagnoseRejectsFixesItCannotValidate(t *testing.T) {
 	} {
 		reply := diagnosisJSON(t, files)
 		f := setup(t, budget.Caps{}, llm.Say(reply), llm.Say(reply))
-		check := func(context.Context, map[string]string) (string, string, bool, error) {
+		check := func(context.Context, Candidate) (string, string, bool, error) {
 			t.Errorf("%s: the check ran on an invalid fix", name)
 			return "", "", false, nil
 		}
@@ -250,7 +250,7 @@ func TestDiagnoseHandlesUnusableRepliesAndCheckErrors(t *testing.T) {
 
 	f = setup(t, budget.Caps{}, llm.Say(diagnosisJSON(t, map[string]string{"app.py": fixedSearch})))
 	capErr := fmt.Errorf("%w: sandbox run cap of 1 reached", budget.ErrExhausted)
-	check := func(context.Context, map[string]string) (string, string, bool, error) { return "", "", false, capErr }
+	check := func(context.Context, Candidate) (string, string, bool, error) { return "", "", false, capErr }
 	d, err = Diagnose(context.Background(), f.runner, 0, f.sealer, f.reg, f.root, "boom", true, 3, check)
 	if !errors.Is(err, budget.ErrExhausted) {
 		t.Fatalf("err = %v", err)

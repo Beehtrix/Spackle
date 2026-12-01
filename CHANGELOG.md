@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `spackle debug` verifies a fix with the same check as a scan. It runs the project's test suite once on the unmodified code first, and rejects a patch that breaks a suite that passed there; it used to keep such a patch as `unverified`. A suite that already fails on the unmodified code, as one holding the failing test does, is not used, and the verification sentence says so. A reproduction script is judged against the patched code by the same rule as a proof.
+
 ### Fixed
 
 - A scan that commits no fix now removes its fix worktree and `spackle/<run>` branch, even when the scan is cancelled during the fixes, and says in the run note if it cannot.

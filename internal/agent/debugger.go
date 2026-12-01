@@ -3,11 +3,9 @@ package agent
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/TMHSDigital/spackle/internal/agent/tools"
-	"github.com/TMHSDigital/spackle/internal/diffx"
 	"github.com/TMHSDigital/spackle/internal/envelope"
 	"github.com/TMHSDigital/spackle/internal/redact"
 	"github.com/TMHSDigital/spackle/internal/textx"
@@ -162,8 +160,9 @@ type Diagnosis struct {
 
 // Check verifies one candidate fix. A non-empty problem rejects the fix and
 // is sent back to the model. With an empty problem the fix is kept, and
-// verified says whether it is proven or only offered.
-type Check func(ctx context.Context, files map[string]string) (problem string, verification string, verified bool, err error)
+// verified says whether it is proven or only offered. FixCheck builds the
+// check that scan and debug both use.
+type Check func(ctx context.Context, c Candidate) (problem string, verification string, verified bool, err error)
 
 type diagnoseReply struct {
 	Title      string            `json:"title"`
@@ -298,23 +297,17 @@ func (d *Diagnosis) consider(ctx context.Context, root, text string, wantFix boo
 	if !wantFix {
 		return "", true, nil
 	}
-	files, originals, lerr := loadOriginals(root, reply.Files)
-	if lerr != nil {
-		return lerr.Error(), false, nil
+	c, lines, problem := buildCandidate(root, reply.Files)
+	if problem == "" {
+		problem = patchTooLarge(lines, "bug", "cause")
 	}
-	names := make([]string, 0, len(files))
-	for n := range files {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	patch := storedPatch(names, originals, files)
-	if added, removed := diffx.Stat(patch); added+removed > 400 {
-		return fmt.Sprintf("the patch changes %d lines; a fix for one bug should be far smaller. Change only what removes the cause", added+removed), false, nil
+	if problem != "" {
+		return problem, false, nil
 	}
 	verification, verified := "unverified: no check was available to run against the patch", false
 	if check != nil {
 		var cerr error
-		problem, verification, verified, cerr = check(ctx, files)
+		problem, verification, verified, cerr = check(ctx, c)
 		if cerr != nil {
 			return "", false, cerr
 		}
@@ -322,6 +315,6 @@ func (d *Diagnosis) consider(ctx context.Context, root, text string, wantFix boo
 			return problem, false, nil
 		}
 	}
-	d.Files, d.Patch, d.Verified, d.Verification = files, patch, verified, verification
+	d.Files, d.Patch, d.Verified, d.Verification = c.Files, c.Patch, verified, verification
 	return "", true, nil
 }
