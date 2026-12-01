@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'">
+<title>{{.Title}}: Spackle</title>
+<link rel="canonical" href="{{.Canonical}}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Spackle">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:url" content="{{.Canonical}}">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap" id="top">
+
+{{.Header}}
+
+<nav class="docnav" aria-label="Documentation">
+  <ul>
+{{- range .Nav}}
+    <li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{- end}}
+  </ul>
+</nav>
+
+<main id="main" class="doc">
+<p class="back"><a href="./">&larr; Spackle home</a></p>
+{{.Body}}
+<p class="doc-src">This page is rendered from <a href="{{.SourceURL}}">{{.Source}}</a> in the repository.</p>
+</main>
+
+{{.Footer}}
+
+</div>
+</body>
+</html>

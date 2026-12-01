@@ -2,6 +2,7 @@
 /spackle
 /spackle.exe
 /dist/
+/_site/
 *.test
 *.out
 coverage.*

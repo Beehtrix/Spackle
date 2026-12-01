@@ -299,6 +299,7 @@ The direct dependencies in `go.mod`:
 | `github.com/BurntSushi/toml` | Parses `spackle.toml` and scope files, and reports unknown keys so a typo cannot silently change a scope or a budget |
 | `go.yaml.in/yaml/v4` | Parses Kubernetes manifests and CI workflows for the infrastructure rules |
 | `github.com/pandatix/go-cvss` | CVSS 4.0 validation and scoring. The scoring tables are easy to get subtly wrong, and a wrong score misranks every finding |
+| `github.com/yuin/goldmark` | Renders `docs/*.md` as pages of the project site (`tools/sitedocs`, run by the pages workflow). It is not linked into the `spackle` binary: `go list -deps ./cmd/spackle` does not list it. A Markdown renderer that follows CommonMark and GitHub's extensions is a large job to write by hand, and goldmark has no dependencies of its own and leaves raw HTML out unless told otherwise |
 
 Everything else is the standard library: the command line (`flag`), SARIF, the MCP server and HTML rendering (`html/template`).
 

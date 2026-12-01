@@ -6,9 +6,12 @@ on:
     paths:
       - 'docs/index.html'
       - 'docs/404.html'
+      - 'docs/*.md'
       - 'docs/assets/**'
       - 'docs/favicon.svg'
-      - 'docs/sitemap.xml'
+      - 'tools/sitedocs/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -24,13 +27,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
       - name: Assemble the site
         run: |
           mkdir -p _site
           cp docs/index.html docs/404.html _site/
           cp -r docs/assets _site/assets
           if [ -f docs/favicon.svg ]; then cp docs/favicon.svg _site/; fi
-          cp docs/sitemap.xml _site/
+          # The documents in docs/*.md as pages, and sitemap.xml.
+          go run ./tools/sitedocs -out _site
           touch _site/.nojekyll
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Spackle: find it, prove it, explain it, fix it</title>
 <meta name="description" content="Agentic security and debugging that finds real flaws, proves them, explains how they would be exploited, and fixes them. For systems you own or are authorized to test.">
 <link rel="canonical" href="https://tmhsdigital.github.io/Spackle/">
@@ -25,94 +25,9 @@
 <meta name="theme-color" content="#1B1714" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#F6F1EA" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
 <script src="assets/site.js" defer></script>
 <style>
-:root {
-  --bg: #1B1714;
-  --raised: #26201B;
-  --border: #3A3029;
-  --fg: #F3EDE4;
-  --muted: #B5A999;
-  --dim: #7F7466;
-  --accent: #FF8A4C;
-  --patch: #FF8A4C;
-  --on-patch: #1B1714;
-  --ok: #7BD389;
-  --medium: #F2C14E;
-  --link: var(--accent);
-  --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #F6F1EA;
-    --raised: #FFFFFF;
-    --border: #DDD2C3;
-    --fg: #231C16;
-    --muted: #5E5247;
-    --dim: #75695B;
-    --accent: #C2521A;
-    --patch: #E8743A;
-    --ok: #1F6B3A;
-    --medium: #7A5600;
-    /* #C2521A is 4.1:1 on #F6F1EA, so text uses a darker step of the same orange (5.3:1). */
-    --link: #A8440F;
-  }
-}
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--fg);
-  font: 1.0625rem/1.65 var(--sans);
-}
-a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
-a:hover { text-decoration-thickness: 2px; }
-a:focus-visible, pre:focus-visible, .scroll:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 3px;
-  border-radius: 2px;
-}
-code, pre { font-family: var(--mono); font-size: 0.875em; }
-p code, li code, td code, dd code { overflow-wrap: anywhere; }
-code.nb { white-space: nowrap; }
-p { margin: 0 0 1rem; }
-img { max-width: 100%; height: auto; display: block; }
-
-.skip {
-  position: absolute; left: 1rem; top: -4rem;
-  background: var(--raised); color: var(--fg);
-  border: 1px solid var(--border); border-radius: 4px;
-  padding: 0.5rem 0.9rem; z-index: 2;
-}
-.skip:focus { top: 1rem; }
-
-.wrap { max-width: 72rem; margin: 0 auto; padding: 0 1.5rem; }
-
-/* header */
-.top {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 0.75rem 2rem; flex-wrap: wrap;
-  padding: 1.1rem 0;
-}
-.brand {
-  display: flex; align-items: center; gap: 0.6rem;
-  color: var(--fg); text-decoration: none;
-  font: 700 1.3rem/1 var(--mono); letter-spacing: -0.02em;
-}
-.brand svg { width: 1.75rem; height: 1.75rem; flex: none; }
-.top nav ul, footer ul {
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-wrap: wrap; gap: 0.1rem 1.5rem;
-}
-.top nav { font-size: 0.94rem; }
-.top nav a, footer a { display: inline-block; padding: 0.3rem 0; }
-.top nav a { color: var(--muted); text-decoration: none; }
-.top nav a:hover { color: var(--fg); text-decoration: underline; }
-.top nav a.repo { color: var(--fg); }
-
 /* hero: one finding, read through the four verbs */
 .hero { padding: 2.5rem 0 0; }
 .kicker { font: 0.8rem/1.5 var(--mono); color: var(--muted); margin: 0 0 1.5rem; }
@@ -157,19 +72,6 @@ h1 {
 .install pre { margin-bottom: 0.9rem; }
 .install .more { margin: 0; font-size: 0.94rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1.25rem; }
 
-/* code */
-pre {
-  margin: 0 0 1rem;
-  padding: 0.85rem 1rem;
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  overflow-x: auto;
-  line-height: 1.6;
-  tab-size: 2;
-}
-pre code { font-size: 1em; }
-pre .c { color: var(--muted); }
 /* copy buttons, added by assets/site.js. The button sits in a strip of its
    own above the first line, so it never covers code: long lines scroll
    beneath an empty strip instead of under the button. */
@@ -256,14 +158,6 @@ figure img { width: 860px; border-radius: 12px; }
 .why dt { font-weight: 600; margin-bottom: 0.25rem; }
 .why dd { margin: 0; color: var(--muted); font-size: 0.97rem; line-height: 1.6; }
 
-/* tables */
-.scroll { overflow-x: auto; margin: 0 0 1.25rem; }
-table { border-collapse: collapse; width: 100%; font-size: 0.95rem; line-height: 1.55; }
-th, td { text-align: left; vertical-align: top; padding: 0.7rem 1.25rem 0.7rem 0; border-top: 1px solid var(--border); }
-th:last-child, td:last-child { padding-right: 0; }
-thead th { border-top: 0; padding-top: 0; font: 600 0.78rem/1.5 var(--mono); color: var(--dim); }
-tbody th { font-weight: 600; }
-td { color: var(--muted); }
 .stages tbody th { white-space: nowrap; }
 .stages td.w { font: 0.8rem/1.9 var(--mono); white-space: nowrap; }
 .privacy tbody th { width: 13rem; }
@@ -318,16 +212,7 @@ td { color: var(--muted); }
   .body:has(#os-ps:checked) .os-sh, .body:has(#os-sh:checked) .os-ps { display: none; }
 }
 
-footer { border-top: 1px solid var(--border); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.95rem; text-align: center; }
-footer ul { margin-bottom: 0.9rem; justify-content: center; }
-footer p { margin: 0; }
-
 @media (max-width: 46rem) {
-  body { font-size: 1rem; }
-  .wrap { padding: 0 1.1rem; }
-  /* Seven links in aligned columns rather than two ragged lines. */
-  .top nav { width: 100%; }
-  .top nav ul { display: grid; grid-template-columns: repeat(4, max-content); gap: 0.1rem 1.1rem; }
   .hero { padding-top: 1.5rem; }
   .chain li { grid-template-columns: 1fr; gap: 0.25rem; padding: 1.1rem 0 1.2rem; }
   .ev { padding-top: 0.35rem; }
@@ -428,7 +313,7 @@ footer p { margin: 0; }
       <div><dt class="l2">high</dt><dd><b>Every step was read, nothing was run.</b> An investigator traced the path from an attacker-reachable source to the sink, and a separate reviewer who saw only the claim could not refute it.</dd></div>
       <div><dt>plausible</dt><dd><b>A lead that nothing has confirmed.</b> Every lead from a source scan without a model stays here.</dd></div>
     </dl>
-    <p>Each label comes with its reason. A model cannot award itself <code>demonstrated</code>: only a proof that ran, or a recorded exchange, can. What the reviewer refutes is listed with why. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/findings.md">docs/findings.md</a> has the rules.</p>
+    <p>Each label comes with its reason. A model cannot award itself <code>demonstrated</code>: only a proof that ran, or a recorded exchange, can. What the reviewer refutes is listed with why. <a href="findings.html">docs/findings.md</a> has the rules.</p>
   </div>
 </section>
 
@@ -505,7 +390,7 @@ spackle scan .\examples\demo-app --provider anthropic --model claude-opus-5-5</c
       </table>
     </div>
     <p class="ledger"><b>Evidence ledger</b> Every stage from the mapper to the fixer writes to it, and reports are rebuilt from it alone.</p>
-    <p>Scope, budgets and tool permissions are enforced in code. Nothing in a target can change them, because no tool exists whose effect is to change them. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/ARCHITECTURE.md">docs/ARCHITECTURE.md</a> has the detail.</p>
+    <p>Scope, budgets and tool permissions are enforced in code. Nothing in a target can change them, because no tool exists whose effect is to change them. <a href="ARCHITECTURE.html">docs/ARCHITECTURE.md</a> has the detail.</p>
   </div>
 </section>
 
@@ -527,7 +412,7 @@ spackle scan .\examples\demo-app --provider anthropic --model claude-opus-5-5</c
   <h2 id="h-findings"><span id="h-findings-text">Anatomy of a finding</span><a class="anchor" href="#h-findings" aria-label="Link to this section">#</a></h2>
   <div class="body">
     <p>Every finding has the same parts: identity, severity with its CVSS 4.0 vector, the flaw, the exploitation scenario, the proof, the blast radius, the remediation, and a confidence label with its reason. The finding at the top of this page is one of them, shortened. With a model, the exploitation scenario and remediation are written for the specific application instead of the class.</p>
-    <p>Reports render as terminal text, Markdown, HTML, JSON and SARIF. <code>spackle report &lt;run-id&gt; --format html</code> rebuilds any of them from the ledger. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/findings.md">docs/findings.md</a> documents every field, and the <a href="https://github.com/TMHSDigital/Spackle#anatomy-of-a-finding">README</a> prints this finding in full.</p>
+    <p>Reports render as terminal text, Markdown, HTML, JSON and SARIF. <code>spackle report &lt;run-id&gt; --format html</code> rebuilds any of them from the ledger. <a href="findings.html">docs/findings.md</a> documents every field, and the <a href="https://github.com/TMHSDigital/Spackle#anatomy-of-a-finding">README</a> prints this finding in full.</p>
   </div>
 </section>
 
@@ -583,7 +468,7 @@ jobs:
       - uses: TMHSDigital/Spackle@v0.2.2
         with:
           fail-on: high</code></pre>
-    <p>The action installs a release, verifies its checksum and build provenance, runs the scan, and uploads SARIF so findings appear in GitHub code scanning. By default it runs the deterministic stages, which need no key and cost nothing; a <code>spackle.toml</code> committed with a <code>[model]</code> table changes that. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/ci.md">docs/ci.md</a> shows how to add a model and lists every input.</p>
+    <p>The action installs a release, verifies its checksum and build provenance, runs the scan, and uploads SARIF so findings appear in GitHub code scanning. By default it runs the deterministic stages, which need no key and cost nothing; a <code>spackle.toml</code> committed with a <code>[model]</code> table changes that. <a href="ci.html">docs/ci.md</a> shows how to add a model and lists every input.</p>
     <p>Three ways to put the gate on an existing codebase without failing on everything already in it:</p>
     <dl class="terms">
       <div><dt>Only the change</dt><dd><code>diff-base: ${{ github.event.pull_request.base.sha }}</code> in the Action (with <code class="nb">fetch-depth: 0</code> on the checkout), or <code class="nb">--since &lt;revision&gt;</code> on the command line, reports only on files the pull request added or changed. <code class="nb">--changed</code> does the same for work you have not committed yet.</dd></div>
@@ -596,7 +481,7 @@ repos:
     rev: v0.2.2
     hooks:
       - id: spackle</code></pre>
-    <p><a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/ci.md#scan-only-what-a-pull-request-changed">docs/ci.md</a> has the details of each.</p>
+    <p><a href="ci.html#scan-only-what-a-pull-request-changed">docs/ci.md</a> has the details of each.</p>
   </div>
 </section>
 
@@ -605,7 +490,7 @@ repos:
   <div class="body">
     <p><code>spackle mcp</code> serves Spackle's tools to an MCP client over stdin and stdout. You set the limits on the command line and the model chooses only within them: it can scan directories under <code class="nb">--root</code>, list and compare stored runs, read reports and findings, and run <code>doctor</code>, and nothing else. It cannot pick a provider, raise a budget or reach a live target.</p>
 <pre tabindex="0"><code>claude mcp add spackle -- spackle mcp --root /absolute/path/to/project</code></pre>
-    <p><a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/mcp.md">docs/mcp.md</a> has the tool list and client configuration.</p>
+    <p><a href="mcp.html">docs/mcp.md</a> has the tool list and client configuration.</p>
   </div>
 </section>
 
@@ -620,7 +505,7 @@ repos:
       <div><dt>Local</dt><dd><code class="nb">--provider ollama</code>, or a localhost <code class="nb">--base-url</code> for llama.cpp, LM Studio and vLLM. Add <code class="nb">--offline</code> to guarantee nothing leaves the machine.</dd></div>
       <div><dt>Budgets</dt><dd>Hard caps on tokens, spend, wall time, sandbox runs and findings. They cannot be turned off. When one is reached, the report lists what was skipped.</dd></div>
     </dl>
-    <p><code>spackle doctor</code> validates the configured provider with a free round-trip before you spend anything. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/config.md">docs/config.md</a> has a copy-paste block for every provider.</p>
+    <p><code>spackle doctor</code> validates the configured provider with a free round-trip before you spend anything. <a href="config.html">docs/config.md</a> has a copy-paste block for every provider.</p>
   </div>
 </section>
 
@@ -640,7 +525,7 @@ repos:
         </tbody>
       </table>
     </div>
-    <p>There is no telemetry and no update check. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/PRIVACY.md">docs/PRIVACY.md</a> has the full account.</p>
+    <p>There is no telemetry and no update check. <a href="PRIVACY.html">docs/PRIVACY.md</a> has the full account.</p>
   </div>
 </section>
 
@@ -659,14 +544,14 @@ repos:
       </table>
     </div>
     <p>Only the deterministic run is committed so far. An agentic row needs a run with a capable hosted or local model; when one is committed it will name the model, the date and the version, like the row above.</p>
-    <p>Small synthetic fixtures are not your codebase, and these numbers will not transfer to it unchanged. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/benchmark.md">docs/benchmark.md</a> explains the scoring and how to run it with your own model.</p>
+    <p>Small synthetic fixtures are not your codebase, and these numbers will not transfer to it unchanged. <a href="benchmark.html">docs/benchmark.md</a> explains the scoring and how to run it with your own model.</p>
   </div>
 </section>
 
 <section id="comparison" aria-labelledby="h-comparison-text">
   <h2 id="h-comparison"><span id="h-comparison-text">Comparison</span><a class="anchor" href="#h-comparison" aria-label="Link to this section">#</a></h2>
   <div class="body">
-    <p>Spackle is new. Semgrep, CodeQL, Snyk, nuclei and the others are established, and each does something better than Spackle does; Spackle uses several of them as lead sources. <a href="https://github.com/TMHSDigital/Spackle/blob/main/docs/comparison.md">docs/comparison.md</a> says what each does better, tool by tool.</p>
+    <p>Spackle is new. Semgrep, CodeQL, Snyk, nuclei and the others are established, and each does something better than Spackle does; Spackle uses several of them as lead sources. <a href="comparison.html">docs/comparison.md</a> says what each does better, tool by tool.</p>
   </div>
 </section>
 

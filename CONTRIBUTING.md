@@ -166,6 +166,23 @@ Read the diff before you commit it. A change you cannot explain is a bug. The te
 
 CI runs `make demo-check`, which covers the first two rows: a change that alters the ids or the counts of the deterministic scan fails the lint job until the files are regenerated. That scan runs with an empty `PATH`, so installed scanners add nothing and the result is the same on every machine. The running-target finding is not checked in CI, because its proof reads a system file and that file depends on the operating system. It is checked before a release instead (see the list below), on the kind of machine it was last generated on.
 
+## Preview the site
+
+The project site is `docs/index.html`, `docs/404.html`, `docs/assets/` and the documents in `docs/*.md` (not `docs/superpowers/`), which `tools/sitedocs` renders as pages that share the home page's header, footer and `docs/assets/site.css`. The pages workflow assembles it in `_site/` when one of those files changes on `main`. To see it before you push, assemble it the same way and open `_site/index.html` in a browser:
+
+```shell
+mkdir -p _site && cp -r docs/index.html docs/404.html docs/favicon.svg docs/assets _site/
+go run ./tools/sitedocs -out _site
+```
+
+```powershell
+New-Item -ItemType Directory -Force _site
+Copy-Item -Recurse -Force docs/index.html, docs/404.html, docs/favicon.svg, docs/assets _site/
+go run ./tools/sitedocs -out _site
+```
+
+`go test ./tools/sitedocs` renders the real documents and fails on a link inside the site that leads nowhere, an anchor no page has, or a link to a repository file that does not exist. Run it when you change a document's headings or links. A link from one document to another (`config.md#scope`) becomes a link to its page; a link to any other file in the repository goes to that file on GitHub.
+
 ## Cutting a release
 
 A release is a `v*` tag on `main`. The release workflow runs the tests, builds and signs the archives and the container image, and creates the GitHub release. Before you tag:
