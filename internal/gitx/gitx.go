@@ -9,6 +9,7 @@ package gitx
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -18,6 +19,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -811,4 +814,175 @@ func ExportDir(parent string) (string, error) {
 		return "", err
 	}
 	return dir, nil
+}
+
+// maxExportFile caps each file ExportIndex writes, as untar caps the files
+// of an archive, so a crafted index cannot fill the disk.
+const maxExportFile = 64 << 20
+
+// indexEntry is one file of the index that ExportIndex writes.
+type indexEntry struct {
+	oid, path string
+	exec      bool
+}
+
+// ExportIndex writes the staged version of every file under dir into
+// dest, at its path relative to dir: what the next commit would contain.
+// The bytes are the blobs git stores, read with cat-file, so no filter,
+// textconv or end-of-line conversion runs. Symlinks, submodules and
+// unmerged entries are left out, and so are the exclude directories
+// under dir (relative to it). The operator's index and working tree are
+// only read. dest is made an empty repository of its own, so a scanner
+// that looks for the enclosing repository finds it and applies the
+// exported ignore files, not the ones of a repository dest sits in.
+func ExportIndex(ctx context.Context, dir, dest string, exclude ...string) error {
+	out, err := run(ctx, dir, append([]string{"ls-files", "--stage", "-z"}, excludeSpec(exclude)...)...)
+	if err != nil {
+		return err
+	}
+	var entries []indexEntry
+	for _, rec := range splitNUL(out) {
+		meta, path, ok := strings.Cut(rec, "\t")
+		f := strings.Fields(meta) // mode, object, stage
+		if !ok || len(f) != 3 || f[2] != "0" {
+			continue
+		}
+		switch f[0] {
+		case "100644":
+			entries = append(entries, indexEntry{oid: f[1], path: path})
+		case "100755":
+			entries = append(entries, indexEntry{oid: f[1], path: path, exec: true})
+		}
+	}
+	root, err := filepath.Abs(dest)
+	if err != nil {
+		return err
+	}
+	if err := initExport(ctx, root); err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	cmd := exec.CommandContext(ctx, "git", append(append([]string{}, baseArgs...), "cat-file", "--batch")...) //nolint:gosec // fixed program, argument vector, no shell
+	cmd.Dir = dir
+	cmd.Env = baseEnv()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("export the index: %w", err)
+	}
+	go func() {
+		w := bufio.NewWriter(stdin)
+		for _, e := range entries {
+			_, _ = w.WriteString(e.oid + "\n")
+		}
+		_ = w.Flush()
+		_ = stdin.Close()
+	}()
+	rerr := writeBlobs(bufio.NewReader(stdout), root, entries)
+	// Drain what is left, or git blocks on a full pipe and Wait never
+	// returns.
+	_, _ = io.Copy(io.Discard, stdout)
+	werr := cmd.Wait()
+	if rerr != nil {
+		return fmt.Errorf("export the index: %w", rerr)
+	}
+	if werr != nil {
+		return fmt.Errorf("export the index: %s", firstLine(strings.TrimSpace(stderr.String())))
+	}
+	return nil
+}
+
+// writeBlobs reads the cat-file --batch output for entries, in order, and
+// writes each blob under root. A path that would leave root, or a blob over
+// maxExportFile, is read and dropped.
+func writeBlobs(r *bufio.Reader, root string, entries []indexEntry) error {
+	for _, e := range entries {
+		header, err := r.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		f := strings.Fields(header) // object, type, size
+		if len(f) != 3 || f[1] != "blob" {
+			return fmt.Errorf("%s: the staged content is not available (%s)", e.path, strings.TrimSpace(header))
+		}
+		size, err := strconv.ParseInt(f[2], 10, 64)
+		if err != nil || size < 0 {
+			return fmt.Errorf("%s: unexpected cat-file header %q", e.path, strings.TrimSpace(header))
+		}
+		target := filepath.Join(root, filepath.FromSlash(e.path))
+		rel, rerr := filepath.Rel(root, target)
+		if rerr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || size > maxExportFile {
+			if _, err := io.CopyN(io.Discard, r, size+1); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := writeBlob(r, root, target, size, e.exec); err != nil {
+			return err
+		}
+		// Each blob is followed by a newline.
+		if _, err := r.Discard(1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeBlob copies size bytes of r to target, a new file under root that
+// the sandbox user can read, as untar writes one.
+func writeBlob(r io.Reader, root, target string, size int64, executable bool) error {
+	if err := mkdirAllReadable(root, filepath.Dir(target)); err != nil {
+		return err
+	}
+	mode := os.FileMode(0o644)
+	if executable {
+		mode = 0o755
+	}
+	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode) //nolint:gosec // target is confined to root by the caller; world-readable for the sandbox user by design
+	if err != nil {
+		return err
+	}
+	if err := f.Chmod(mode); err != nil && runtime.GOOS != "windows" {
+		_ = f.Close()
+		return err
+	}
+	_, cerr := io.CopyN(f, r, size)
+	if clerr := f.Close(); cerr == nil {
+		cerr = clerr
+	}
+	return cerr
+}
+
+// repoEnv names the variables that point git at a repository. A
+// pre-commit hook runs with some of them set to the operator's
+// repository, so they are dropped before git init creates a new one.
+var repoEnv = []string{"GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_OBJECT_DIRECTORY=", "GIT_ALTERNATE_OBJECT_DIRECTORIES=", "GIT_COMMON_DIR=", "GIT_NAMESPACE=", "GIT_PREFIX="}
+
+// initExport creates root, if needed, as an empty repository with no hook
+// templates.
+func initExport(ctx context.Context, root string) error {
+	if err := os.MkdirAll(root, 0o755); err != nil { //nolint:gosec // G301: readable by the unprivileged sandbox user by design
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "git", append(append([]string{}, baseArgs...), "init", "-q", "--template=", root)...) //nolint:gosec // fixed program, argument vector, no shell
+	cmd.Dir = root
+	for _, kv := range baseEnv() {
+		if !slices.ContainsFunc(repoEnv, func(p string) bool { return strings.HasPrefix(kv, p) }) {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git init %s: %s", root, firstLine(strings.TrimSpace(string(out))))
+	}
+	return nil
 }

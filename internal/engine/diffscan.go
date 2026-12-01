@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -217,14 +218,14 @@ func changedMap(m mapper.Map, changed map[string]bool) mapper.Map {
 	return out
 }
 
-// stagedNote says that a --staged scan read the staged files from the
-// working tree, and how many of them have unstaged edits that were read
-// with them.
+// stagedNote says that a --staged scan read the staged content from the
+// index, and how many of the staged files have unstaged edits that were
+// not scanned.
 func stagedNote(ctx context.Context, root, stateDir string, changed map[string]bool) string {
-	note := "The staged files were read from the working tree, not from the index."
+	note := "The staged files were read from the index, so what was scanned is what the commit will contain."
 	unstaged, err := gitx.UnstagedFiles(ctx, root, stateDirUnder(root, stateDir)...)
 	if err != nil {
-		return note + " Whether they also have unstaged edits could not be checked."
+		return note
 	}
 	n := 0
 	for _, f := range unstaged {
@@ -233,7 +234,33 @@ func stagedNote(ctx context.Context, root, stateDir string, changed map[string]b
 		}
 	}
 	if n == 0 {
-		return note + " None of them has unstaged edits, so what was read is what the commit will contain."
+		return note
 	}
-	return fmt.Sprintf("%s %d of them also have unstaged edits, which were read too: stage or stash those edits for a scan of exactly what the commit will contain.", note, n)
+	return fmt.Sprintf("%s %d of them also have unstaged edits in the working tree, which were not scanned.", note, n)
+}
+
+// stagedNoFixNote says why a --staged scan wrote no fix.
+const stagedNoFixNote = "No fixes were written: a --staged scan reads the staged content, and a fix is built on the working tree. Scan with --changed to get fixes."
+
+// exportStaged writes the staged content of the files under root into
+// StagedDir and returns the directory to scan and a function that removes
+// the export.
+func exportStaged(ctx context.Context, root, stateDir, runID string) (string, func(), error) {
+	dir := StagedDir(stateDir, runID)
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", nil, fmt.Errorf("--staged: %w", err)
+	}
+	src, err := gitx.ExportDir(dir)
+	if err == nil {
+		err = gitx.ExportIndex(ctx, root, src, stateDirUnder(root, stateDir)...)
+	}
+	if err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("--staged: git could not export the staged files (%w)", err)
+	}
+	return src, cleanup, nil
 }

@@ -70,6 +70,7 @@ Each run writes to the state directory, `.spackle/` in the working directory unl
 | Map cache | `cache/` | The target map, keyed by commit |
 | Clones | `clones/<run-id>/` | The shallow clone of a git URL target |
 | Fix worktrees | `worktrees/<run-id>/` | The checkout that holds the fix branch |
+| Staged exports | `staged/<run-id>/` | The staged files a `--staged` scan reads, removed when the scan ends |
 
 ### What the ledger stores
 

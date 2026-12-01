@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/TMHSDigital/spackle/internal/gitx"
+	"github.com/TMHSDigital/spackle/internal/llm"
 	"github.com/TMHSDigital/spackle/internal/mapper"
 	"github.com/TMHSDigital/spackle/internal/seed"
 	"github.com/TMHSDigital/spackle/internal/walk"
@@ -147,8 +149,9 @@ func TestChangedLimitsTheScanToUncommittedFiles(t *testing.T) {
 
 // --staged covers what the next commit would contain: a staged new file
 // and a staged edit, not an unstaged edit or an untracked file. The notes
-// say the files were read from the working tree and how many of them have
-// unstaged edits. It cannot be combined with another diff flag or resumed.
+// say the files were read from the index and how many of them have
+// unstaged edits, which were not scanned. It cannot be combined with
+// another diff flag or resumed.
 func TestStagedLimitsTheScanToStagedFiles(t *testing.T) {
 	lead := func(file string) seed.Lead {
 		l := sqlLead()
@@ -179,7 +182,7 @@ func TestStagedLimitsTheScanToStagedFiles(t *testing.T) {
 	if strings.Join(files, ",") != "staged.py" {
 		t.Fatalf("findings in %v, want staged.py only", files)
 	}
-	if !containsNote(res.Run.Notes, "Diff scan against the last commit (staged changes): 1 changed files") || !containsNote(res.Run.Notes, "None of them has unstaged edits") {
+	if !containsNote(res.Run.Notes, "Diff scan against the last commit (staged changes): 1 changed files") || !containsNote(res.Run.Notes, "The staged files were read from the index, so what was scanned is what the commit will contain.") || containsNote(res.Run.Notes, "unstaged edits") {
 		t.Fatalf("notes = %q", res.Run.Notes)
 	}
 	if !res.Run.Staged {
@@ -191,7 +194,7 @@ func TestStagedLimitsTheScanToStagedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	o.RunID = "20261122-120001-abcdef"
-	if res, err = Run(context.Background(), o); err != nil || !containsNote(res.Run.Notes, "1 of them also have unstaged edits") {
+	if res, err = Run(context.Background(), o); err != nil || !containsNote(res.Run.Notes, "1 of them also have unstaged edits in the working tree, which were not scanned.") {
 		t.Fatalf("notes = %q, err = %v", res.Run.Notes, err)
 	}
 
@@ -205,6 +208,97 @@ func TestStagedLimitsTheScanToStagedFiles(t *testing.T) {
 		if _, err := Run(context.Background(), p); !errors.Is(err, ErrRefused) {
 			t.Errorf("%s: err = %v, want a refusal", name, err)
 		}
+	}
+}
+
+// markerSeeder reads each file from disk under the root it is given, as an
+// external scanner does, and reports every line that says RISKY.
+type markerSeeder struct{}
+
+func (markerSeeder) Name() string              { return "marker" }
+func (markerSeeder) Available() (bool, string) { return true, "" }
+func (markerSeeder) Run(_ context.Context, _ string, files []walk.File) ([]seed.Lead, error) {
+	var leads []seed.Lead
+	for _, f := range files {
+		b, err := os.ReadFile(f.Abs)
+		if err != nil {
+			return nil, err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, "RISKY") {
+				l := sqlLead()
+				l.File, l.Line, l.Snippet = f.Rel, i+1, strings.TrimSpace(line)
+				leads = append(leads, l)
+			}
+		}
+	}
+	return leads, nil
+}
+
+// --staged reads the staged content from the index, not the working tree:
+// a risky line that is staged and then fixed (and moved down) only in the
+// working tree still fails the scan, at its staged line, with --diff-scope
+// lines too. The report holds the repository's paths, the export is
+// removed, and the finding is the one a normal scan of the same content
+// gives.
+func TestStagedReadsTheIndex(t *testing.T) {
+	o := opts(t, markerSeeder{})
+	diffTarget(t, o.Target)
+	// The state directory inside the checkout, ignored by git, as a
+	// default setup has it.
+	o.Config.StateDir = filepath.Join(o.Target, ".spackle")
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(o.Target, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".gitignore", ".spackle/\n")
+	write("risky.py", "a = 1\nb = 2\nc = 3\n")
+	gitIn(t, o.Target, "add", "-A")
+	gitIn(t, o.Target, "commit", "-q", "-m", "add risky.py")
+	write("risky.py", "a = 1\nb = RISKY\nc = 3\n")
+	gitIn(t, o.Target, "add", "risky.py")
+	write("risky.py", "# moved\na = 1\nb = safe\nc = 3\n")
+
+	o.Staged = true
+	var staged Result
+	for i, scope := range []string{"", DiffScopeLines} {
+		o.DiffScope = scope
+		o.RunID = fmt.Sprintf("20261122-12000%d-abcdef", i)
+		res, err := Run(context.Background(), o)
+		if err != nil {
+			t.Fatalf("scope %q: %v", scope, err)
+		}
+		if len(res.Run.Findings) != 1 {
+			t.Fatalf("scope %q: findings = %+v, want the staged risky line", scope, res.Run.Findings)
+		}
+		if loc := res.Run.Findings[0].Location; loc.File != "risky.py" || loc.StartLine != 2 {
+			t.Fatalf("scope %q: location = %+v, want risky.py:2", scope, loc)
+		}
+		if !containsNote(res.Run.Notes, "The staged files were read from the index") || !containsNote(res.Run.Notes, "1 of them also have unstaged edits in the working tree, which were not scanned") {
+			t.Fatalf("scope %q: notes = %q", scope, res.Run.Notes)
+		}
+		if _, err := os.Stat(StagedDir(o.Config.StateDir, o.RunID)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("scope %q: the export was left behind (err = %v)", scope, err)
+		}
+		if scope == "" {
+			staged = res
+		}
+	}
+	// The same content in the working tree, scanned as uncommitted work.
+	gitIn(t, o.Target, "checkout", "--", "risky.py")
+	o.Staged, o.Changed, o.RunID = false, true, "20261122-120006-abcdef"
+	normal, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(normal.Run.Findings) != 1 {
+		t.Fatalf("normal scan findings = %+v", normal.Run.Findings)
+	}
+	a, b := staged.Run.Findings[0], normal.Run.Findings[0]
+	if a.Location != b.Location || a.Fingerprint != b.Fingerprint || a.Fingerprint == "" {
+		t.Fatalf("staged %+v %q, normal %+v %q: want the same location and fingerprint", a.Location, a.Fingerprint, b.Location, b.Fingerprint)
 	}
 }
 
@@ -488,5 +582,30 @@ func TestDiffScopeRefusals(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(RunsDir(o.Config.StateDir)); len(entries) != 0 {
 		t.Fatal("a refused run left a run directory")
+	}
+}
+
+// A fix is built on the working tree, which a --staged scan did not read,
+// so with a model a staged scan writes none and says so, unless fixes are
+// already off.
+func TestStagedWritesNoFix(t *testing.T) {
+	fake := llm.NewFake()
+	o := agenticOpts(t, fake, fakeSeeder{name: "fake", leads: []seed.Lead{sqlLead()}})
+	diffTarget(t, o.Target)
+	o.Staged, o.DryRun = true, true
+	res, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(res.Plan.Notes, stagedNoFixNote) {
+		t.Fatalf("notes = %q", res.Plan.Notes)
+	}
+	if _, err := os.Stat(StagedDir(o.Config.StateDir, o.RunID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a dry run left the export behind (err = %v)", err)
+	}
+	off := false
+	o.Config.Fix.Enabled = &off
+	if res, err = Run(context.Background(), o); err != nil || slices.Contains(res.Plan.Notes, stagedNoFixNote) {
+		t.Fatalf("fixes off: notes = %q, err = %v", res.Plan.Notes, err)
 	}
 }

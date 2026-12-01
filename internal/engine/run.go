@@ -263,6 +263,26 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 			keep = onChangedLines(lines)
 		}
 	}
+	// A --staged scan reads what the commit will contain: the staged
+	// content, exported from the index. Everything that reads the files
+	// (map, seeders, investigations, fingerprints) reads the export; the
+	// run still records the checkout as its target, and the paths are the
+	// same relative ones.
+	scanRoot, stagedNoFix := root, false
+	if opts.Staged {
+		var cleanup func()
+		if scanRoot, cleanup, err = exportStaged(ctx, root, stateDir, runID); err != nil {
+			return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+		defer cleanup()
+		// A fix is built on the working tree, which is not what was
+		// scanned, so a staged scan writes none.
+		if agentic && opts.Config.Fix.On() {
+			off := false
+			opts.Config.Fix.Enabled = &off
+			stagedNoFix = true
+		}
+	}
 
 	// Map and seed before asking for confirmation, so the estimate reflects
 	// the real number of leads. Neither stage uses a model or costs money.
@@ -276,7 +296,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		// differs from HEAD, so the cached map of HEAD covers the rest.
 		mapOpts.Changed = changed
 	}
-	m, err := mapper.Build(ctx, root, mapOpts)
+	m, err := mapper.Build(ctx, scanRoot, mapOpts)
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
 	}
@@ -294,7 +314,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		// redaction too.
 		seed.RememberSecrets(ctx, m.Files)
 	}
-	leads, statuses, leftOut, outside := seed.RunAllScoped(ctx, seeders, root, m.Files, texts, changed, keep)
+	leads, statuses, leftOut, outside := seed.RunAllScoped(ctx, seeders, scanRoot, m.Files, texts, changed, keep)
 	// Seeders run side by side, and a credential one of them found by
 	// structure is redacted everywhere only from then on. Redacting the
 	// snippets again once all are done makes them the same every run.
@@ -306,6 +326,9 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		scanNotes = append(scanNotes, diffNote(diffBase(opts).label, len(changed), leftOut))
 		if opts.Staged {
 			scanNotes = append(scanNotes, stagedNote(ctx, root, stateDir, changed))
+			if stagedNoFix {
+				scanNotes = append(scanNotes, stagedNoFixNote)
+			}
 		}
 		if keep != nil {
 			scanNotes = append(scanNotes, diffLinesNote(outside))
@@ -376,7 +399,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	if err != nil {
 		return Result{}, err
 	}
-	r.root = root
+	r.root = scanRoot
 	runCreated = true
 	defer r.done(&err)
 	r.changed, r.resume = changed, resume
@@ -387,7 +410,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		if derr != nil {
 			rt, why = nil, firstSentence(derr.Error())
 		}
-		r.lab = r.newLab(root, m.Tests, rt, why)
+		r.lab = r.newLab(scanRoot, m.Tests, rt, why)
 	}
 
 	commit, repoPrefix := "", ""
@@ -460,7 +483,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	var parent map[string]int64
 	outcome := ledger.OutcomeCompleted
 	if agentic {
-		findings, parent, outcome, err = r.agentic(ctx, root, m, leads, leadSeq, mapSeq)
+		findings, parent, outcome, err = r.agentic(ctx, scanRoot, m, leads, leadSeq, mapSeq)
 		if err != nil {
 			return Result{}, r.fail(err)
 		}

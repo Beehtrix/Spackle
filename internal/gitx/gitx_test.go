@@ -547,6 +547,72 @@ func TestChangedStaged(t *testing.T) {
 	}
 }
 
+// ExportIndex writes the staged version of every file under the directory,
+// as git stores it: an unstaged edit, an untracked file and the excluded
+// state directory stay out, and the repository's attributes do not convert
+// the content. The export is a repository of its own, so tools that look
+// for the enclosing one do not apply the outer repository's ignore rules.
+func TestExportIndex(t *testing.T) {
+	ctx := context.Background()
+	dir := newRepo(t)
+	writeFile(t, dir, ".gitattributes", "*.txt text eol=crlf\n")
+	writeFile(t, dir, "both.txt", "one\n")
+	writeFile(t, dir, "sub/deep.txt", "deep\n")
+	writeFile(t, dir, "run.sh", "#!/bin/sh\n")
+	commit(t, dir, "base")
+
+	writeFile(t, dir, "a.txt", "unstaged\n") // unstaged edit only
+	writeFile(t, dir, "both.txt", "staged\n")
+	git(t, dir, "add", "both.txt")
+	writeFile(t, dir, "both.txt", "working\n") // staged, then edited again
+	writeFile(t, dir, "new.txt", "new\n")
+	git(t, dir, "add", "new.txt")
+	writeFile(t, dir, "scratch.txt", "x\n") // untracked
+	writeFile(t, dir, ".spackle/runs/r1/ledger.jsonl", "{}\n")
+	git(t, dir, "add", "-f", ".spackle")
+
+	dest := filepath.Join(t.TempDir(), "export")
+	if err := ExportIndex(ctx, dir, dest, ".spackle"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"a.txt": "one\n", "both.txt": "staged\n", "new.txt": "new\n",
+		"sub/deep.txt": "deep\n", "run.sh": "#!/bin/sh\n", ".gitattributes": "*.txt text eol=crlf\n",
+	}
+	for rel, content := range want {
+		b, err := os.ReadFile(filepath.Join(dest, filepath.FromSlash(rel)))
+		if err != nil || string(b) != content {
+			t.Errorf("%s = %q, err = %v, want %q", rel, b, err, content)
+		}
+	}
+	for _, rel := range []string{"scratch.txt", ".spackle"} {
+		if _, err := os.Stat(filepath.Join(dest, rel)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was exported (err = %v)", rel, err)
+		}
+	}
+	if top, err := TopLevel(ctx, dest); err != nil || !sameDir(t, top, dest) {
+		t.Errorf("export top level = %q, err = %v, want the export itself", top, err)
+	}
+
+	// A subdirectory exports only its own files, relative to it.
+	sub := filepath.Join(t.TempDir(), "sub")
+	if err := ExportIndex(ctx, filepath.Join(dir, "sub"), sub); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(sub, "deep.txt")); err != nil || string(b) != "deep\n" {
+		t.Errorf("sub/deep.txt = %q, err = %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(sub, "a.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a file outside the subdirectory was exported (err = %v)", err)
+	}
+
+	outside := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(outside))
+	if err := ExportIndex(ctx, outside, filepath.Join(t.TempDir(), "x")); err == nil {
+		t.Error("exporting a directory outside any repository succeeded")
+	}
+}
+
 // A credential typed into a target URL is not repeated in an error and is
 // not left in the clone's configuration.
 func TestCloneKeepsURLCredentialsOutOfErrorsAndConfig(t *testing.T) {

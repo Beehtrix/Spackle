@@ -67,8 +67,10 @@ type Options struct {
 	Changed bool
 	// Staged limits a scan of a directory to the files whose staged
 	// version differs from HEAD: what the next commit would contain (see
-	// gitx.ChangedStaged). The files are read from the working tree. It
-	// excludes Since and Changed, and a staged scan cannot be resumed.
+	// gitx.ChangedStaged). The staged content is read from the index,
+	// exported under StagedDir (see gitx.ExportIndex), and no fix is
+	// written. It excludes Since and Changed, and a staged scan cannot be
+	// resumed.
 	Staged bool
 	// DiffScope narrows a diff scan (Since, Changed or Staged): DiffScopeFile, the
 	// default, reports every lead in a changed file; DiffScopeLines reports
@@ -136,6 +138,10 @@ func RunsDir(stateDir string) string { return filepath.Join(stateDir, "runs") }
 // CloneDir returns where the clone of a git URL target of run runID is
 // kept.
 func CloneDir(stateDir, runID string) string { return filepath.Join(stateDir, "clones", runID) }
+
+// StagedDir returns where a --staged scan of run runID exports the staged
+// content. The run removes it when it ends.
+func StagedDir(stateDir, runID string) string { return filepath.Join(stateDir, "staged", runID) }
 
 // WorktreeDir returns where the fix worktree of run runID is kept.
 func WorktreeDir(stateDir, runID string) string { return filepath.Join(stateDir, "worktrees", runID) }
