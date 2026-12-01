@@ -1,0 +1,101 @@
+{
+  "version": "15.2.5",
+  "schema": "https://gitlab.com/gitlab-org/security-products/security-report-schemas/-/raw/v15.2.5/dist/sast-report-format.json",
+  "scan": {
+    "analyzer": {
+      "id": "spackle",
+      "name": "Spackle",
+      "url": "https://github.com/TMHSDigital/Spackle",
+      "version": "0.1.0",
+      "vendor": {
+        "name": "TMHSDigital"
+      }
+    },
+    "scanner": {
+      "id": "spackle",
+      "name": "Spackle",
+      "url": "https://github.com/TMHSDigital/Spackle",
+      "version": "0.1.0",
+      "vendor": {
+        "name": "TMHSDigital"
+      }
+    },
+    "type": "sast",
+    "status": "success",
+    "start_time": "2026-11-22T12:00:00",
+    "end_time": "2026-11-22T12:07:31"
+  },
+  "vulnerabilities": [
+    {
+      "id": "SPK-D1927AC6",
+      "name": "SQL injection in the order lookup lets any visitor read the whole database",
+      "description": "SQL injection in the order lookup lets any visitor read the whole database\n\nThe order id from the URL is formatted straight into a SQL string. Nothing between the route and the query parses or binds it, so the caller controls the statement.",
+      "severity": "Critical",
+      "solution": "Bind the order id as a query parameter and reject non-numeric ids at the route.",
+      "identifiers": [
+        {
+          "type": "spackle_class",
+          "name": "Spackle class SQL injection",
+          "value": "sql-injection"
+        },
+        {
+          "type": "cwe",
+          "name": "CWE-89",
+          "value": "89",
+          "url": "https://cwe.mitre.org/data/definitions/89.html"
+        }
+      ],
+      "location": {
+        "file": "app/routes/orders.py",
+        "start_line": 42,
+        "end_line": 44
+      }
+    },
+    {
+      "id": "SPK-EDF9331B",
+      "name": "Reflected cross-site scripting in the search page",
+      "description": "Reflected cross-site scripting in the search page\n\nThe q parameter is echoed into the results heading without encoding.\n\nLocation: GET /search (parameter q)",
+      "severity": "High",
+      "solution": "HTML-encode q where the template writes it, and send a Content-Security-Policy that forbids inline script.",
+      "identifiers": [
+        {
+          "type": "spackle_class",
+          "name": "Spackle class reflected-xss",
+          "value": "reflected-xss"
+        },
+        {
+          "type": "cwe",
+          "name": "CWE-79",
+          "value": "79",
+          "url": "https://cwe.mitre.org/data/definitions/79.html"
+        }
+      ],
+      "location": {}
+    },
+    {
+      "id": "SPK-F1B384CB",
+      "name": "The application container runs as root",
+      "description": "The application container runs as root\n\nThe Dockerfile never sets USER, so the process runs as uid 0 inside the container.",
+      "severity": "Medium",
+      "solution": "Create an unprivileged user in the image and switch to it with USER.",
+      "identifiers": [
+        {
+          "type": "spackle_class",
+          "name": "Spackle class container-runs-as-root",
+          "value": "container-runs-as-root"
+        },
+        {
+          "type": "cwe",
+          "name": "CWE-250",
+          "value": "250",
+          "url": "https://cwe.mitre.org/data/definitions/250.html"
+        }
+      ],
+      "location": {
+        "file": "deploy/Dockerfile",
+        "start_line": 1,
+        "end_line": 1
+      }
+    }
+  ]
+}

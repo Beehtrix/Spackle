@@ -1128,8 +1128,8 @@ func TestSARIFPathsAreRelativeToTheRepositoryRoot(t *testing.T) {
 func TestRejectedWorkIsListedInEveryFormat(t *testing.T) {
 	run := fixtureRun()
 	for _, format := range Formats() {
-		if format == "sarif" {
-			continue // SARIF carries results only
+		if format == "sarif" || format == "gitlab-sast" {
+			continue // SARIF and the GitLab report carry results only
 		}
 		var buf bytes.Buffer
 		if err := Render(format, run, &buf); err != nil {

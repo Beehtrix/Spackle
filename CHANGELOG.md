@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `--format gitlab-sast` writes `report.gl-sast.json`, a GitLab SAST report (schema 15.2.5) for the merge request security widget and the vulnerability report. It holds the open and patch-available findings, with CWE identifiers, locations from the repository root and the remediation as the solution. Every run also keeps it under `reports/`, and the MCP `get_report` tool offers it. `docs/ci.md` has a GitLab CI example.
 - The GitHub Action has a `scanners` input that installs gitleaks, hadolint, osv-scanner, Trivy or Semgrep (or `all`) before the scan, at the versions pinned in `.github/scanners/pins.env`, the file the repository's scanner tests use too. Each release file is checked against its pinned SHA-256 before it is installed; Semgrep is installed from PyPI by its pinned version. Linux x64 runners only. Empty by default, which installs none as before.
 - `[scan.semgrep] config` chooses the rules Semgrep runs: registry packs (`p/...`, `r/...`, default `["p/default"]`) or rule paths inside the target. A rule path is used only from a file named with `--config`, never from a `spackle.toml` found in the working directory, and cannot leave the target. With only rule paths Semgrep runs in `--offline` mode. Configured rules show on the seeder line, in the dry-run plan and in `spackle doctor`.
 

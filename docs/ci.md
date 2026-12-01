@@ -249,9 +249,37 @@ gh attestation verify spackle_<version>_linux_amd64.tar.gz --repo TMHSDigital/Sp
 spackle scan . --yes --format sarif,markdown --out spackle-report --fail-on high --no-fix
 ```
 
-The reports land in `spackle-report/report.sarif` and `spackle-report/report.md`. Status lines go to standard error. Use the exit code to pass or fail the job. All five formats are also kept under `.spackle/runs/<run-id>/reports/`.
+The reports land in `spackle-report/report.sarif` and `spackle-report/report.md`. Status lines go to standard error. Use the exit code to pass or fail the job. All six formats are also kept under `.spackle/runs/<run-id>/reports/`.
 
 To add a model, export the key variable from your CI system's secret store and pass `--provider`, `--model` and `--budget-usd`, or commit a `spackle.toml`. To report only on what a change touched, pass `--since <base revision>` after fetching that revision.
+
+### GitLab CI
+
+`--format gitlab-sast` writes `report.gl-sast.json`, a GitLab SAST report (schema 15.2.5). Attach it as a `sast` report and GitLab shows the findings in the merge request security widget and the project's vulnerability report. It holds the findings that can fail the job under `--fail-on`: open ones and ones with a patch available. Fixed, accepted and dismissed findings are left out.
+
+```yaml
+spackle:
+  stage: test
+  image: debian:bookworm-slim
+  variables:
+    SPACKLE_VERSION: "0.2.2"
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl git >/dev/null
+    - base="https://github.com/TMHSDigital/Spackle/releases/download/v${SPACKLE_VERSION}"
+    - curl -fsSLO "$base/spackle_${SPACKLE_VERSION}_linux_amd64.tar.gz"
+    - curl -fsSLO "$base/checksums.txt"
+    - sha256sum --ignore-missing -c checksums.txt
+    - tar -xzf "spackle_${SPACKLE_VERSION}_linux_amd64.tar.gz" spackle
+    - ./spackle scan . --yes --format gitlab-sast,markdown --out spackle-report --fail-on high --no-fix
+  artifacts:
+    when: always
+    paths:
+      - spackle-report/
+    reports:
+      sast: spackle-report/report.gl-sast.json
+```
+
+`when: always` keeps the report when the scan fails the job. The merge request widget compares the report with the one from the target branch, so run the job on the default branch too.
 
 ## Two rules for CI
 

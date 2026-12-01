@@ -754,7 +754,7 @@ func TestGetReportAndGetFinding(t *testing.T) {
 	}
 	fid := sum.Findings[0].ID
 
-	for _, format := range []string{"", "markdown", "json", "sarif"} {
+	for _, format := range []string{"", "markdown", "json", "sarif", "gitlab-sast"} {
 		args := map[string]any{"run_id": sum.RunID}
 		if format != "" {
 			args["format"] = format

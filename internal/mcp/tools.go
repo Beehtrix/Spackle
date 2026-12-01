@@ -46,7 +46,7 @@ const instructions = "Spackle is a defensive security scanner for systems the op
 
 // reportFormats are the formats get_report offers. Terminal and HTML output
 // are for people, not for a client model, so they are left out.
-var reportFormats = []string{"markdown", "json", "sarif"}
+var reportFormats = []string{"markdown", "json", "sarif", "gitlab-sast"}
 
 // tool is one entry of tools/list plus its handler.
 type tool struct {
@@ -236,10 +236,10 @@ func (s *server) buildTools() []tool {
 		},
 		{
 			Name: "get_report", Title: "Read a run's report",
-			Description: "Render the report of a stored run as markdown (the default), json or sarif. The report is rebuilt from the run's ledger, so it is the same every time. Output over 200 KiB is cut short with a note; use get_finding for one finding in full.",
+			Description: "Render the report of a stored run as markdown (the default), json, sarif or gitlab-sast (the GitLab SAST report). The report is rebuilt from the run's ledger, so it is the same every time. Output over 200 KiB is cut short with a note; use get_finding for one finding in full.",
 			InputSchema: schema(`{"type":"object","properties":{` +
 				`"run_id":{"type":"string","description":"A run id, a unique prefix of one, or \"latest\"."},` +
-				`"format":{"type":"string","enum":["markdown","json","sarif"],"default":"markdown","description":"The report format."}},` +
+				`"format":{"type":"string","enum":["markdown","json","sarif","gitlab-sast"],"default":"markdown","description":"The report format."}},` +
 				`"required":["run_id"],"additionalProperties":false}`),
 			Annotations: annotations{ReadOnlyHint: true},
 			call:        s.getReport,

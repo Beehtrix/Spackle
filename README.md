@@ -225,7 +225,7 @@ Resolve the requested name against a fixed base directory and refuse any result 
 
 </details>
 
-Reports render as terminal text, Markdown, HTML, JSON and SARIF. `spackle report <run-id> --format html` rebuilds any of them from the ledger. [docs/findings.md](docs/findings.md) documents every field.
+Reports render as terminal text, Markdown, HTML, JSON, SARIF and a GitLab SAST report. `spackle report <run-id> --format html` rebuilds any of them from the ledger. [docs/findings.md](docs/findings.md) documents every field.
 
 ## Verify a fix
 

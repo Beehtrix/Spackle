@@ -97,7 +97,7 @@ config = ["p/default"]  # registry packs (p/..., r/...) or rule paths inside the
 # single = ["npx", "vitest", "run", "-t", "{name}"]   # runs one test for spackle debug --test
 
 [output]
-formats = ["terminal"]  # terminal, markdown, html, json, sarif
+formats = ["terminal"]  # terminal, markdown, html, json, sarif, gitlab-sast
 dir = ""                # same as --out
 fail_on = "high"        # critical, high, medium, low or never
 fail_on_confidence = "plausible"  # plausible, high or demonstrated: the confidence a finding needs to count toward fail_on
@@ -537,7 +537,7 @@ Each is an argument vector, not a shell line: the program comes first, every arg
 
 ## Output
 
-Every run writes all five formats to `<state_dir>/runs/<run-id>/reports/`, whatever you ask for. `formats` and `--format` choose what the command also prints or copies.
+Every run writes all six formats to `<state_dir>/runs/<run-id>/reports/`, whatever you ask for. `formats` and `--format` choose what the command also prints or copies.
 
 | Format | File | Notes |
 | :--- | :--- | :--- |
@@ -546,6 +546,7 @@ Every run writes all five formats to `<state_dir>/runs/<run-id>/reports/`, whate
 | `html` | `report.html` | One self-contained file |
 | `json` | `report.json` | |
 | `sarif` | `report.sarif` | SARIF 2.1.0, shaped for GitHub code scanning |
+| `gitlab-sast` | `report.gl-sast.json` | GitLab SAST report, schema 15.2.5, for the merge request security widget. Holds the open and patch-available findings only |
 
 Where non-terminal formats go:
 
