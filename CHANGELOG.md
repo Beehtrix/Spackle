@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The project site has a back-to-top link in the corner that appears once you scroll, and the quick start shows the commands for one shell at a time, Windows PowerShell or Linux and macOS, chosen with a radio button (both are shown in browsers without `:has()`).
 - A `budget.skip` event (and the `skipped` entry of the JSON report) names the planned investigations a scan did not reach by id, in a new `intents` list, and `scan --resume` continues with those intents instead of counting the "Not investigated" lines. Runs recorded before this are still resumed by counting the lines.
 - `spackle debug` verifies a fix with the same check as a scan. It runs the project's test suite once on the unmodified code first, and rejects a patch that breaks a suite that passed there; it used to keep such a patch as `unverified`. A suite that already fails on the unmodified code, as one holding the failing test does, is not used, and the verification sentence says so. A reproduction script is judged against the patched code by the same rule as a proof.
 

@@ -273,6 +273,50 @@ td { color: var(--muted); }
 .ledger b { font: 600 0.86rem var(--mono); color: var(--fg); margin-right: 0.35rem; }
 
 .top-link { margin: 1.75rem 0 0; font-size: 0.9rem; }
+/* A back-to-top link that stays in the corner. Where the browser has
+   scroll-driven animations it appears only once the page has scrolled, and
+   it is hidden (so not focusable) before that; elsewhere it is always shown. */
+.to-top {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 1;
+  padding: 0.3rem 0.7rem;
+  font: 600 0.8rem/1.5 var(--mono);
+  color: var(--fg); text-decoration: none;
+  background: var(--raised);
+  border: 1px solid var(--border); border-radius: 4px;
+}
+.to-top:hover { border-color: var(--muted); text-decoration: none; }
+@keyframes to-top-in {
+  from { opacity: 0; visibility: hidden; }
+  to { opacity: 1; visibility: visible; }
+}
+@supports (animation-timeline: scroll()) {
+  .to-top {
+    animation: to-top-in linear both;
+    animation-timeline: scroll(root);
+    animation-range: 50vh 80vh;
+  }
+  /* No fade: the link appears in one step. */
+  @media (prefers-reduced-motion: reduce) {
+    .to-top { animation-timing-function: step-end; }
+  }
+}
+
+/* operating system choice for the quick-start commands. It needs :has();
+   without it the choice is hidden and every block is shown. */
+.os { display: none; }
+.os-ps > .label:first-child, .os-sh > .label:first-child { margin-top: 1.5rem; }
+@supports selector(:has(*)) {
+  .os {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.25rem;
+    margin: 1.5rem 0 0; padding: 0; border: 0;
+    font: 600 0.78rem/1.4 var(--mono); color: var(--muted);
+  }
+  .os legend { float: left; padding: 0; margin-right: 0.25rem; }
+  .os label { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--fg); cursor: pointer; }
+  .os input { accent-color: var(--accent); margin: 0; }
+  .os input:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  .body:has(#os-ps:checked) .os-sh, .body:has(#os-sh:checked) .os-ps { display: none; }
+}
 
 footer { border-top: 1px solid var(--border); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.95rem; text-align: center; }
 footer ul { margin-bottom: 0.9rem; justify-content: center; }
@@ -393,17 +437,27 @@ footer p { margin: 0; }
   <div class="body">
     <p>Spackle is one static binary. The first run below needs no model, no key and no container runtime.</p>
 
+    <fieldset class="os">
+      <legend>Show commands for</legend>
+      <label><input type="radio" name="os" id="os-ps" checked> Windows PowerShell</label>
+      <label><input type="radio" name="os" id="os-sh"> Linux and macOS</label>
+    </fieldset>
+
+    <div class="os-ps">
     <h3 class="label">Windows (PowerShell)</h3>
 <pre tabindex="0"><code>go install github.com/TMHSDigital/spackle/cmd/spackle@latest
 git clone https://github.com/TMHSDigital/Spackle.git
 cd Spackle
 spackle scan .\examples\demo-app</code></pre>
+    </div>
 
+    <div class="os-sh">
     <h3 class="label">Linux and macOS</h3>
 <pre tabindex="0"><code>go install github.com/TMHSDigital/spackle/cmd/spackle@latest
 git clone https://github.com/TMHSDigital/Spackle.git
 cd Spackle
 spackle scan ./examples/demo-app</code></pre>
+    </div>
 
     <p>No Go toolchain? Each <a href="https://github.com/TMHSDigital/Spackle/releases">release</a> has archives with signed checksums, an SBOM and build provenance.</p>
 
@@ -413,14 +467,18 @@ spackle scan ./examples/demo-app</code></pre>
 
     <p>That scan is deterministic: built-in rules plus any scanners you have installed. Every finding it prints is labelled <code>plausible</code>, because nothing has confirmed it yet. To have Spackle investigate, prove and fix, give it a model and a container runtime:</p>
 
+    <div class="os-sh">
     <h3 class="label">With a model</h3>
 <pre tabindex="0"><code>spackle doctor                     <span class="c"># what is installed, what is missing</span>
 export ANTHROPIC_API_KEY=...       <span class="c"># your own key; Spackle ships none</span>
 spackle scan ./examples/demo-app --provider anthropic --model claude-opus-5-5</code></pre>
+    </div>
+    <div class="os-ps">
     <h3 class="label">With a model, in Windows PowerShell</h3>
 <pre tabindex="0"><code>spackle doctor
 $env:ANTHROPIC_API_KEY = "..."     <span class="c"># your own key; Spackle ships none</span>
 spackle scan .\examples\demo-app --provider anthropic --model claude-opus-5-5</code></pre>
+    </div>
 
     <p>Before a paid run Spackle prints an estimate and the hard caps, and waits for a yes.</p>
   </div>
@@ -628,6 +686,8 @@ repos:
 </section>
 
 </main>
+
+<a class="to-top" href="#top" aria-label="Back to top">&uarr; Top</a>
 
 <footer>
   <nav aria-label="Project links">
