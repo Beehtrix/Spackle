@@ -517,6 +517,17 @@ func TestSemgrepPackMatchesConfig(t *testing.T) {
 	}
 }
 
+// plantedScannerTree is the target TestExternalScannersInstalled scans.
+// The reports under testdata/real were produced from it, so
+// TestParseRealScannerOutput plants the same files.
+func plantedScannerTree() map[string]string {
+	return map[string]string{
+		"app.py":     "import os\n\ndef run(cmd):\n    os.system(cmd)\n",
+		"conf.env":   "GITHUB_TOKEN=" + testRandomToken + "\n",
+		"Dockerfile": "FROM alpine:latest\nUSER root\n",
+	}
+}
+
 // TestExternalScannersInstalled runs each adapter against a tiny target
 // when its scanner is installed. It checks the contract (valid leads or a
 // descriptive error), not what the scanner finds, because rule sets change
@@ -555,11 +566,13 @@ func TestExternalScannersInstalled(t *testing.T) {
 			if ok, note := x.Available(); !ok {
 				t.Fatalf("Available() = false (%s) although %s is on PATH", note, x.bin)
 			}
-			root, files := writeTree(t, map[string]string{
-				"app.py":     "import os\n\ndef run(cmd):\n    os.system(cmd)\n",
-				"conf.env":   "GITHUB_TOKEN=" + testRandomToken + "\n",
-				"Dockerfile": "FROM alpine:latest\nUSER root\n",
-			})
+			tree := plantedScannerTree()
+			if x.name == "osv-scanner" {
+				// osv-scanner reads only lockfiles and manifests; Jinja2
+				// 2.10 is affected by GHSA-462w-v97r-4m45 (CVE-2019-10906).
+				tree["requirements.txt"] = "jinja2==2.10\n"
+			}
+			root, files := writeTree(t, tree)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			if outDir != "" {
@@ -590,6 +603,9 @@ func TestExternalScannersInstalled(t *testing.T) {
 			// on every machine: the latest tag and the root user.
 			if require && x.name == "hadolint" && len(leads) == 0 {
 				t.Errorf("hadolint reported nothing for a Dockerfile with a latest tag and a root user")
+			}
+			if require && x.name == "osv-scanner" && len(leads) == 0 {
+				t.Errorf("osv-scanner reported nothing for requirements.txt pinning jinja2 2.10")
 			}
 		})
 	}
@@ -638,5 +654,75 @@ func TestCWETableNamesRealClasses(t *testing.T) {
 		if !known[class] {
 			t.Errorf("CWE-%s maps to %q, which is not a finding class", cwe, class)
 		}
+	}
+}
+
+// realRootPlaceholder stands in testdata/real for the temporary root the
+// scanners job scanned; the test puts a fresh root of the same tree there.
+const realRootPlaceholder = "@ROOT@"
+
+// TestParseRealScannerOutput feeds reports produced by the pinned scanners
+// (see testdata/real/README.md) to the parsers, so a parser that stops
+// reading a real report fails on every pull request, without the tools.
+func TestParseRealScannerOutput(t *testing.T) {
+	type want struct {
+		rule, file string
+		line       int
+		class      string
+	}
+	cases := []struct {
+		file    string
+		parse   func([]byte, string, *parseStats) ([]Lead, error)
+		want    []want
+		skipped int // results the parser drops as unclassified
+	}{
+		{"gitleaks-8.30.1.json", gitleaksLeads, []want{
+			{"github-pat", "conf.env", 1, "hardcoded-secret"},
+		}, 0},
+		// DL3066 (non-numeric user id) has no security meaning.
+		{"hadolint-2.15.1.json", hadolintLeads, []want{
+			{"DL3007", "Dockerfile", 1, "supply-chain"},
+			{"DL3002", "Dockerfile", 2, "container-hardening"},
+		}, 1},
+		{"semgrep-1.187.0.json", semgrepLeads, []want{
+			{"dockerfile.security.last-user-is-root.last-user-is-root", "Dockerfile", 2, "container-privilege"},
+			{"generic.secrets.security.detected-github-token.detected-github-token", "conf.env", 1, "hardcoded-secret"},
+		}, 0},
+		// DS-0026 (no HEALTHCHECK) is about the whole file, so it has no line.
+		{"trivy-0.76.2.json", trivyLeads, []want{
+			{"DS-0001", "Dockerfile", 1, "supply-chain"},
+			{"DS-0002", "Dockerfile", 2, "container-hardening"},
+			{"DS-0026", "Dockerfile", 0, "container-hardening"},
+		}, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.file, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join("testdata", "real", c.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), realRootPlaceholder) {
+				t.Fatalf("%s does not contain the root placeholder %s", c.file, realRootPlaceholder)
+			}
+			root, _ := writeTree(t, plantedScannerTree())
+			data := strings.ReplaceAll(string(raw), realRootPlaceholder, filepath.ToSlash(root))
+			var st parseStats
+			leads, err := c.parse([]byte(data), root, &st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkExternalLeads(t, leads)
+			assertNoSecret(t, leads)
+			got := make([]want, len(leads))
+			for i, l := range leads {
+				got[i] = want{l.RuleID, l.File, l.Line, l.Class}
+			}
+			if fmt.Sprint(got) != fmt.Sprint(c.want) {
+				t.Errorf("leads:\n got %v\nwant %v", got, c.want)
+			}
+			if st.unclassified != c.skipped || st.outside != 0 {
+				t.Errorf("skipped %d unclassified and %d outside the root, want %d and 0", st.unclassified, st.outside, c.skipped)
+			}
+		})
 	}
 }
