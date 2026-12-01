@@ -422,6 +422,38 @@ type networkSeeder struct{ fakeSeeder }
 
 func (networkSeeder) UsesNetwork() bool { return true }
 
+// Semgrep with only rule paths from [scan.semgrep] config reads nothing
+// from the network, so offline mode runs it; with a registry pack it is
+// skipped as before.
+func TestOfflineRunsSemgrepWithLocalRules(t *testing.T) {
+	cfg := config.Default()
+	cfg.Offline = true
+	byName := func(seeders []seed.Seeder) map[string]string {
+		out := map[string]string{}
+		for _, s := range seeders {
+			_, note := s.Available()
+			out[s.Name()] = note
+		}
+		return out
+	}
+	if note := byName(scanSeeders(seed.All(), cfg))["semgrep"]; !strings.Contains(note, "offline mode") {
+		t.Errorf("default rules: semgrep note = %q, want it skipped offline", note)
+	}
+	cfg.Scan.Semgrep.Config = []string{".semgrep", "rules/extra.yml"}
+	if note := byName(scanSeeders(seed.All(), cfg))["semgrep"]; strings.Contains(note, "offline mode") {
+		t.Errorf("local rules: semgrep note = %q, want it run offline", note)
+	}
+	cfg.Scan.Semgrep.Config = []string{".semgrep", "p/python"}
+	if note := byName(scanSeeders(seed.All(), cfg))["semgrep"]; !strings.Contains(note, "offline mode") {
+		t.Errorf("a pack: semgrep note = %q, want it skipped offline", note)
+	}
+	// [scan] scanners still wins.
+	cfg.Scan.Semgrep.Config, cfg.Scan.Scanners = []string{".semgrep"}, []string{}
+	if note := byName(scanSeeders(seed.All(), cfg))["semgrep"]; note != DisabledScannerNote {
+		t.Errorf("left out: semgrep note = %q", note)
+	}
+}
+
 func TestOfflineSkipsNetworkScannersAndRefusesClones(t *testing.T) {
 	// The real seeder set: which scanners use the network is declared on
 	// each adapter, and offline mode skips exactly those.
@@ -656,5 +688,15 @@ func TestDryRunSaysANonTerminalRunCannotBeConfirmed(t *testing.T) {
 	}
 	if p := plan(false, nil); containsNote(p.Notes, "would be refused") {
 		t.Fatalf("local model: notes = %q", p.Notes)
+	}
+}
+
+func TestSemgrepIgnoredNote(t *testing.T) {
+	if n := semgrepIgnoredNote([]string{"fix.pr"}); n != "" {
+		t.Errorf("unrelated key: note = %q", n)
+	}
+	n := semgrepIgnoredNote([]string{"fix.pr", "scan.semgrep.config paths (.semgrep)"})
+	if !strings.Contains(n, "scan.semgrep.config paths (.semgrep)") || !strings.Contains(n, "--config") {
+		t.Errorf("note = %q", n)
 	}
 }

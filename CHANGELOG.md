@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `[scan.semgrep] config` chooses the rules Semgrep runs: registry packs (`p/...`, `r/...`, default `["p/default"]`) or rule paths inside the target. A rule path is used only from a file named with `--config`, never from a `spackle.toml` found in the working directory, and cannot leave the target. With only rule paths Semgrep runs in `--offline` mode. Configured rules show on the seeder line, in the dry-run plan and in `spackle doctor`.
+
 ### Changed
 
 - `spackle debug` verifies a fix with the same check as a scan. It runs the project's test suite once on the unmodified code first, and rejects a patch that breaks a suite that passed there; it used to keep such a patch as `unverified`. A suite that already fails on the unmodified code, as one holding the failing test does, is not used, and the verification sentence says so. A reproduction script is judged against the patched code by the same rule as a proof.

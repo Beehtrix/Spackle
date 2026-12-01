@@ -13,7 +13,7 @@ Three layers, strongest first:
 Rules worth knowing:
 
 - A missing `./spackle.toml` is fine: the defaults apply. A missing file named with `--config` is an error.
-- A `spackle.toml` that is found in the working directory, not named with `--config`, is not trusted, because the working directory is usually the code being scanned. These settings in it are not applied: `base_url` and `api_key_env` (of `[model]` and of every stage), a model or stage with the `openai-compatible` provider, `[pricing]`, `[scope]`, `[sandbox] images`, a `[sandbox] network` other than `none`, sandbox limits above the defaults, `pr` under `[fix]`, `state_dir`, `[output] dir`, `allow_unpriced`, and any `[budget]` cap above its default (a lower cap is kept). Spackle names the settings it left out on standard error. Pass `--config spackle.toml` to apply the file in full.
+- A `spackle.toml` that is found in the working directory, not named with `--config`, is not trusted, because the working directory is usually the code being scanned. These settings in it are not applied: `base_url` and `api_key_env` (of `[model]` and of every stage), a model or stage with the `openai-compatible` provider, `[pricing]`, `[scope]`, `[sandbox] images`, a `[sandbox] network` other than `none`, sandbox limits above the defaults, `pr` under `[fix]`, `state_dir`, `[output] dir`, `allow_unpriced`, rule paths in `[scan.semgrep] config` (registry packs are kept), and any `[budget]` cap above its default (a lower cap is kept). Spackle names the settings it left out on standard error. Pass `--config spackle.toml` to apply the file in full.
 - An unknown key in the file is an error, so a typo cannot silently do nothing.
 - Every problem in the file is reported at once, with the table it is in.
 - A flag overrides one value. The exception is `--provider`: naming a provider that differs from the one in `[model]` replaces the whole `[model]` table, so a stale model name or base URL is never sent to the new provider. Pass `--model` (and `--base-url` where needed) along with it.
@@ -87,6 +87,9 @@ include = []            # default-skipped directories to read anyway, for exampl
 disable_rules = []      # rule ids whose leads are dropped
 # scanners = ["gitleaks", "hadolint"]  # external scanners that may run; absent: every installed one
 baseline = ""           # baseline file of accepted findings (spackle baseline writes one); same as --baseline
+
+[scan.semgrep]
+config = ["p/default"]  # registry packs (p/..., r/...) or rule paths inside the target
 
 # [test] is absent by default: the test commands come from the project (see Project test commands).
 # [test]
@@ -254,7 +257,7 @@ A model served from a loopback address is treated as local: it costs nothing aga
 
 Loopback means `localhost`, a name ending in `.localhost`, `127.0.0.0/8` or `::1`. A private LAN address such as `192.168.1.20` is refused: it is another machine. A running target must also be on loopback when `--offline` is set.
 
-`--offline` refuses any connection Spackle itself would make to another machine: a remote model provider is rejected before the run starts, and a running target must be on localhost. It also keeps Spackle from starting things that would use the network on its behalf: a git URL target is refused instead of cloned, Semgrep, osv-scanner and Trivy are skipped (they download rules or vulnerability data) and shown as skipped in the report, a sandbox image that is not already local is not pulled, and `--pr` (or `pr = true` in `[fix]`) is refused with exit code 2, because it pushes a branch and calls `gh`. See [PRIVACY.md](PRIVACY.md).
+`--offline` refuses any connection Spackle itself would make to another machine: a remote model provider is rejected before the run starts, and a running target must be on localhost. It also keeps Spackle from starting things that would use the network on its behalf: a git URL target is refused instead of cloned, Semgrep, osv-scanner and Trivy are skipped (they download rules or vulnerability data; Semgrep runs when `[scan.semgrep] config` names only rule paths) and shown as skipped in the report, a sandbox image that is not already local is not pulled, and `--pr` (or `pr = true` in `[fix]`) is refused with exit code 2, because it pushes a branch and calls `gh`. See [PRIVACY.md](PRIVACY.md).
 
 **What to expect from a local model**
 
@@ -466,6 +469,7 @@ Things to know:
 | `include` | none | none | Directories to read although their name is skipped by default |
 | `disable_rules` | none | none | Rule ids whose leads are dropped |
 | `scanners` | none | every installed scanner | External scanners that may run: `semgrep`, `gitleaks`, `osv-scanner`, `trivy`, `hadolint` |
+| `[scan.semgrep] config` | none | `["p/default"]` | The rules Semgrep runs: registry packs or rule paths inside the target |
 
 Patterns are forward-slash globs relative to the target root. `*` and `?` match within one path segment and `**` matches any number of segments, so `bench/corpus/**` excludes that tree and `**/testdata/**` excludes every `testdata` directory. A pattern with no slash, such as `*.min.js`, is also matched against the file or directory name alone.
 
@@ -479,6 +483,10 @@ Name a pruned directory in `include` (for example `build` or `services/api/vendo
 A rule id is the part after the colon in a finding's origin (`builtin-code:py-sql-fstring` is rule `py-sql-fstring`). Write `source:rule` to disable a rule for one scanner only. `spackle rules` (or `spackle rules --format json`) lists every built-in rule with its source, id, class, severity, CWE and the files it reads. A scan warns when `disable_rules` names something that looks like a built-in id (such as `py-sql-fstrng`) but matches none; ids of external scanners are not checked.
 
 `scanners` chooses which external scanners run, before any of them starts, so a scanner you leave out costs no time and downloads nothing. Without the key every installed scanner runs; `scanners = []` runs none, and the built-in rules always run. A scanner left out is listed in the report and in `spackle doctor` as not run, with the reason. A name that is not one of the five is refused when the configuration is loaded.
+
+`[scan.semgrep] config` chooses the rules Semgrep runs; each entry becomes one `--config`, in order. An entry that starts with `p/` or `r/` is a Semgrep registry pack or rule (`p/python`, `r/python.lang.security.audit.eval-detected`), downloaded by Semgrep. Any other entry is the path of a rule file or directory relative to the target root (`.semgrep`, `tools/semgrep/rules.yml`; write `./p/rules.yml` for a directory that happens to be named `p`). A path is resolved inside the target when the scan runs and cannot leave it, through `..` or a symlink: an absolute path or one that climbs out with `..` is refused when the configuration is loaded, and a path that is missing or leads out through a symlink stops Semgrep with an error on its seeder line. An empty list is refused: leave `semgrep` out of `scanners` to not run it.
+
+Rule paths are an operator's choice, because the rules come from the target, which Spackle treats as untrusted: they are used only from a file you name with `--config`. In a `spackle.toml` found in the working directory, which is often the code being scanned, rule paths are dropped (the packs in the same list are kept, and the default pack runs when none is left); Spackle says so on standard error and in the report's notes. With only rule paths, Semgrep needs no network: Spackle passes `--disable-version-check`, and `--offline` runs Semgrep instead of skipping it. When the rules are not the default pack, the report's seeder line, the dry-run plan and `spackle doctor` name them.
 
 The adapters are tested against one release of each scanner, the one pinned in `.github/workflows/scanners.yml`. A run records the version of each installed scanner in its seeder status, and the report shows it on the seeder line. `spackle doctor` shows it too, and marks a scanner `warn` when its version differs from the tested one, or cannot be read, because a release that renames a flag or a field can make the adapter read nothing from it.
 

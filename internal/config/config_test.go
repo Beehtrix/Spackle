@@ -317,3 +317,66 @@ func TestScanScanners(t *testing.T) {
 		t.Fatalf("unknown name: err = %v", err)
 	}
 }
+
+func TestScanSemgrepConfig(t *testing.T) {
+	cfg, _, err := Load(writeConfig(t, "[scan]\nexclude = [\"x/**\"]\n"))
+	if err != nil || strings.Join(cfg.Scan.Semgrep.Config, ",") != "p/default" {
+		t.Fatalf("absent: config = %#v, err = %v", cfg.Scan.Semgrep.Config, err)
+	}
+	cfg, _, err = Load(writeConfig(t, "[scan.semgrep]\nconfig = [\"p/python\", \"r/python.lang.security.audit.eval\"]\n"))
+	if err != nil || strings.Join(cfg.Scan.Semgrep.Config, ",") != "p/python,r/python.lang.security.audit.eval" {
+		t.Fatalf("packs: config = %#v, err = %v", cfg.Scan.Semgrep.Config, err)
+	}
+	cfg, _, err = Load(writeConfig(t, "[scan.semgrep]\nconfig = [\"p/default\", \".semgrep/rules\", \"./tools/rule.yml\"]\n"))
+	if err != nil || strings.Join(cfg.Scan.Semgrep.Config, ",") != "p/default,.semgrep/rules,./tools/rule.yml" {
+		t.Fatalf("paths: config = %#v, err = %v", cfg.Scan.Semgrep.Config, err)
+	}
+	for body, want := range map[string]string{
+		`config = []`:                    "[scan.semgrep] config is empty",
+		`config = [""]`:                  "[scan.semgrep] config has an empty entry",
+		`config = ["  "]`:                "[scan.semgrep] config has an empty entry",
+		`config = ["/etc/rules.yml"]`:    `"/etc/rules.yml" is absolute`,
+		`config = ['C:\rules.yml']`:      `is absolute`,
+		`config = ['\\server\rules']`:    `is absolute`,
+		`config = ["../rules"]`:          `"../rules" leaves the target`,
+		`config = ["rules/../../x.yml"]`: `"rules/../../x.yml" leaves the target`,
+		`config = ['rules\..\..\x.yml']`: `leaves the target`,
+		`config = ["p/"]`:                `"p/" names no registry pack or rule`,
+	} {
+		_, _, err := Load(writeConfig(t, "[scan.semgrep]\n"+body+"\n"))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want it to contain %q", body, err, want)
+		}
+	}
+	if !IsSemgrepPack("p/default") || !IsSemgrepPack("r/a.b") || IsSemgrepPack("rules/p/x.yml") || IsSemgrepPack(".semgrep") {
+		t.Error("IsSemgrepPack classifies wrongly")
+	}
+}
+
+// A spackle.toml found in the working directory is often the code being
+// scanned: it may choose registry packs, but not rule files of its own,
+// which are dropped with a note. The same file named with --config is
+// applied in full.
+func TestFoundConfigCannotChooseSemgrepRulePaths(t *testing.T) {
+	p := writeConfig(t, "[scan.semgrep]\nconfig = [\"p/python\", \".semgrep/rules\"]\n")
+	t.Chdir(filepath.Dir(p))
+	cfg, _, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cfg.Scan.Semgrep.Config, ",") != "p/python" || !slices.Contains(cfg.Ignored, "scan.semgrep.config paths (.semgrep/rules)") {
+		t.Fatalf("config = %v, ignored = %v", cfg.Scan.Semgrep.Config, cfg.Ignored)
+	}
+	// With every entry dropped, the default pack runs.
+	if err := os.WriteFile(p, []byte("[scan.semgrep]\nconfig = [\"rules\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err = Load("")
+	if err != nil || strings.Join(cfg.Scan.Semgrep.Config, ",") != "p/default" || len(cfg.Ignored) != 1 {
+		t.Fatalf("config = %v, ignored = %v, err = %v", cfg.Scan.Semgrep.Config, cfg.Ignored, err)
+	}
+	cfg, _, err = Load(p)
+	if err != nil || strings.Join(cfg.Scan.Semgrep.Config, ",") != "rules" || len(cfg.Ignored) != 0 {
+		t.Fatalf("--config: config = %v, ignored = %v, err = %v", cfg.Scan.Semgrep.Config, cfg.Ignored, err)
+	}
+}

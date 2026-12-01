@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TMHSDigital/spackle/internal/config"
 	"github.com/TMHSDigital/spackle/internal/finding"
 )
 
@@ -410,7 +411,7 @@ func TestExternalArgs(t *testing.T) {
 	}
 	for _, s := range External() {
 		x := s.(*external)
-		argv, ok := x.args(root, files, work)
+		argv, ok, _ := x.args(root, files, work)
 		if !ok || strings.Join(argv, " ") != want[x.name] {
 			t.Errorf("%s args = %v (ok=%v), want %s", x.name, argv, ok, want[x.name])
 		}
@@ -421,11 +422,97 @@ func TestExternalArgs(t *testing.T) {
 	// hadolint has nothing to do without Dockerfiles, and Run must not
 	// try to execute it then.
 	h := External()[4].(*external)
-	if _, ok := h.args(root, nil, work); ok {
+	if _, ok, _ := h.args(root, nil, work); ok {
 		t.Error("hadolint must be skipped when the listing has no Dockerfile")
 	}
 	if leads, err := h.Run(context.Background(), root, nil); err != nil || leads != nil {
 		t.Errorf("Run with no Dockerfiles = %v, %v", leads, err)
+	}
+}
+
+// semgrepOf returns the semgrep adapter of seeders.
+func semgrepOf(t *testing.T, seeders []Seeder) *external {
+	t.Helper()
+	for _, s := range seeders {
+		if x, ok := s.(*external); ok && x.name == "semgrep" {
+			return x
+		}
+	}
+	t.Fatal("no semgrep adapter")
+	return nil
+}
+
+// [scan.semgrep] config is passed to semgrep in order: a registry pack as
+// written, a rule path resolved inside the target. With only rule paths,
+// semgrep needs no network and may run offline.
+func TestSemgrepConfiguredRules(t *testing.T) {
+	root, files := writeTree(t, map[string]string{"a.py": "x=1\n", ".semgrep/rules.yml": "rules: []\n", "more.yml": "rules: []\n"})
+	work := t.TempDir()
+	resolved := func(rel string) string {
+		p, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	in := External()
+	mixed := WithSemgrepConfig(in, []string{"p/python", ".semgrep", "r/x.y"})
+	if len(mixed) != len(in) || semgrepOf(t, in) == semgrepOf(t, mixed) {
+		t.Fatal("WithSemgrepConfig must return a new list with a new semgrep adapter")
+	}
+	for i := range in {
+		if in[i].Name() != "semgrep" && in[i] != mixed[i] {
+			t.Errorf("%s was replaced", in[i].Name())
+		}
+	}
+	s := semgrepOf(t, mixed)
+	argv, ok, err := s.args(root, files, work)
+	want := "scan --json --quiet --config p/python --config " + resolved(".semgrep") + " --config r/x.y --metrics off " + root
+	if err != nil || !ok || strings.Join(argv, " ") != want {
+		t.Errorf("mixed args = %v (ok=%v, err=%v), want %s", argv, ok, err, want)
+	}
+	if !s.UsesNetwork() {
+		t.Error("a registry pack is downloaded, so semgrep uses the network")
+	}
+
+	local := semgrepOf(t, WithSemgrepConfig(in, []string{".semgrep/rules.yml", `more.yml`}))
+	argv, _, err = local.args(root, files, work)
+	want = "scan --json --quiet --config " + resolved(".semgrep/rules.yml") + " --config " + resolved("more.yml") + " --metrics off --disable-version-check " + root
+	if err != nil || strings.Join(argv, " ") != want {
+		t.Errorf("local args = %v (err=%v), want %s", argv, err, want)
+	}
+	if local.UsesNetwork() {
+		t.Error("with only rule paths semgrep works on local files")
+	}
+
+	// The default list behaves as before, with no rules note.
+	def := semgrepOf(t, WithSemgrepConfig(in, nil))
+	if argv, _, _ := def.args(root, files, work); strings.Join(argv, " ") != "scan --json --quiet --config p/default --metrics off "+root || def.rules != "" {
+		t.Errorf("default args = %v, rules note %q", argv, def.rules)
+	}
+	if semgrepOf(t, mixed).rules != "Rules: p/python, .semgrep, r/x.y." {
+		t.Errorf("rules note = %q", semgrepOf(t, mixed).rules)
+	}
+
+	// A rule path that is missing, or leaves the target, stops the run
+	// with an error naming the setting, before semgrep is looked up.
+	for _, entry := range []string{"missing.yml", "../outside.yml"} {
+		bad := semgrepOf(t, WithSemgrepConfig(in, []string{entry}))
+		_, err := bad.Run(context.Background(), root, files)
+		if err == nil || !strings.Contains(err.Error(), "[scan.semgrep] config") {
+			t.Errorf("%s: err = %v", entry, err)
+		}
+	}
+}
+
+// The seed package classifies [scan.semgrep] config entries the way the
+// config package validates them.
+func TestSemgrepPackMatchesConfig(t *testing.T) {
+	for _, e := range []string{"p/default", "r/a.b", "rules", "./p/x.yml", "pr/x", "r", ".semgrep"} {
+		if isSemgrepPack(e) != config.IsSemgrepPack(e) {
+			t.Errorf("%q: seed says %v, config says %v", e, isSemgrepPack(e), config.IsSemgrepPack(e))
+		}
 	}
 }
 

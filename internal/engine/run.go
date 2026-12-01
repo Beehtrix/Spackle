@@ -284,10 +284,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	if seeders == nil {
 		seeders = seed.All()
 	}
-	seeders = configuredSeeders(seeders, opts.Config.Scan.Scanners)
-	if opts.Config.Offline {
-		seeders = offlineSeeders(seeders)
-	}
+	seeders = scanSeeders(seeders, opts.Config)
 	say("Running %d seeders", len(seeders))
 	// A diff scan seeds only the changed files, so leads elsewhere neither
 	// cost a read nor count against a seeder's lead cap.
@@ -317,6 +314,9 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	statuses = countLeads(statuses, leads)
 	if resume != nil {
 		scanNotes = append(scanNotes, fmt.Sprintf("Resumed from run %s: the %d investigations it planned and did not reach are continued with a new budget, and its findings are carried into this report.", resume.runID, len(resume.intents)))
+	}
+	if note := semgrepIgnoredNote(opts.Config.Ignored); note != "" {
+		scanNotes = append(scanNotes, note)
 	}
 	if note := testConfigNote("command", opts.Config.Test.Command); agentic && note != "" {
 		scanNotes = append(scanNotes, note)
@@ -642,6 +642,31 @@ func configuredSeeders(in []seed.Seeder, allow []string) []seed.Seeder {
 		out = append(out, s)
 	}
 	return out
+}
+
+// scanSeeders applies the configuration to the seeder set: the rules
+// Semgrep runs, then [scan] scanners, then offline mode, which skips a
+// scanner only when its configured run uses the network.
+func scanSeeders(seeders []seed.Seeder, cfg config.Config) []seed.Seeder {
+	seeders = seed.WithSemgrepConfig(seeders, cfg.Scan.Semgrep.Config)
+	seeders = configuredSeeders(seeders, cfg.Scan.Scanners)
+	if cfg.Offline {
+		seeders = offlineSeeders(seeders)
+	}
+	return seeders
+}
+
+// semgrepIgnoredNote says that Semgrep rule paths in a spackle.toml found
+// in the working directory were not used, or returns "". Such a file is
+// often the code being scanned, so only the operator's own configuration
+// may point Semgrep at rules inside the target.
+func semgrepIgnoredNote(ignored []string) string {
+	for _, k := range ignored {
+		if strings.HasPrefix(k, "scan.semgrep.config") {
+			return "Semgrep rule paths in the spackle.toml found in the working directory were not used (" + k + "): that file is often the code being scanned. Pass it with --config to use them."
+		}
+	}
+	return ""
 }
 
 // offlineSeeders replaces every seeder that uses the network when it runs

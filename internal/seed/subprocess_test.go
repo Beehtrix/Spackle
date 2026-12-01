@@ -62,7 +62,7 @@ func stubScanner(t *testing.T, stdout, stderr string, exit int) *external {
 	t.Setenv("STUB_EXIT", strconv.Itoa(exit))
 	return &external{
 		name: "stub", bin: name, site: "example.test", quietExit: []int{3},
-		args: func(string, []walk.File, string) ([]string, bool) { return nil, true },
+		args: func(string, []walk.File, string) ([]string, bool, error) { return nil, true, nil },
 		leads: func(data []byte, _ string, _ *parseStats) ([]Lead, error) {
 			var files []string
 			if err := json.Unmarshal(data, &files); err != nil {

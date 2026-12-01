@@ -63,8 +63,13 @@ type external struct {
 	// args builds the argument vector; ok is false when the target has
 	// nothing this scanner looks at. work is the empty directory the
 	// scanner runs in, which holds the configuration files Spackle passes
-	// (see neutralConfigs), so none is read from the target.
-	args func(root string, files []walk.File, work string) (argv []string, ok bool)
+	// (see neutralConfigs), so none is read from the target. An error
+	// means the configured arguments cannot be used, and the scanner is
+	// not run.
+	args func(root string, files []walk.File, work string) (argv []string, ok bool, err error)
+	// rules, when set, says which rules the scanner was configured to run;
+	// it starts the seeder note.
+	rules string
 	// targetIgnore names an ignore file the scanner reads from the target
 	// whatever its arguments. When the target has one, the seeder status
 	// says so, because the paths it lists were not scanned.
@@ -115,20 +120,85 @@ func IsExternal(name string) bool {
 	return false
 }
 
+// defaultSemgrepRules is what semgrep runs when [scan.semgrep] config is
+// not set: a named rule set, not "auto", because semgrep refuses --config
+// auto with metrics off, and metrics stay off so that nothing about the
+// scanned project is sent. The rules are still downloaded.
+var defaultSemgrepRules = []string{"p/default"}
+
+// isSemgrepPack reports whether a [scan.semgrep] config entry names a
+// registry pack or rule; every other entry is a path inside the target. It
+// matches config.IsSemgrepPack, which a test checks.
+func isSemgrepPack(entry string) bool {
+	return strings.HasPrefix(entry, "p/") || strings.HasPrefix(entry, "r/")
+}
+
+// newSemgrep returns the semgrep adapter running entries, the [scan.semgrep]
+// config list (nil means the default). A registry entry is passed as
+// written; a path is resolved inside the target when the scan runs, so it
+// cannot name a file outside it. With only paths, semgrep reads nothing
+// from the network and may run offline.
+func newSemgrep(entries []string) *external {
+	if len(entries) == 0 {
+		entries = defaultSemgrepRules
+	}
+	entries = slices.Clone(entries)
+	network := netLocal
+	for _, e := range entries {
+		if isSemgrepPack(e) {
+			network = netDownloads
+		}
+	}
+	rules := ""
+	if !slices.Equal(entries, defaultSemgrepRules) {
+		rules = "Rules: " + strings.Join(entries, ", ") + "."
+	}
+	return &external{
+		name: "semgrep", bin: "semgrep", network: network, site: "semgrep.dev", leads: semgrepLeads,
+		versionArgs:  []string{"--version"},
+		targetIgnore: ".semgrepignore",
+		rules:        rules,
+		note:         rules, // what Note says before a run, for spackle doctor
+		args: func(root string, _ []walk.File, _ string) ([]string, bool, error) {
+			argv := []string{"scan", "--json", "--quiet"}
+			for _, e := range entries {
+				if isSemgrepPack(e) {
+					argv = append(argv, "--config", e)
+					continue
+				}
+				p, err := walk.Resolve(root, e)
+				if err != nil {
+					return nil, false, fmt.Errorf("[scan.semgrep] config: %w", err)
+				}
+				argv = append(argv, "--config", p)
+			}
+			argv = append(argv, "--metrics", "off")
+			if network == netLocal {
+				// The version check is semgrep's only remaining call out.
+				argv = append(argv, "--disable-version-check")
+			}
+			return append(argv, root), true, nil
+		},
+	}
+}
+
+// WithSemgrepConfig returns seeders with the semgrep adapter set to run
+// entries, the [scan.semgrep] config list. Other seeders are kept as they
+// are.
+func WithSemgrepConfig(seeders []Seeder, entries []string) []Seeder {
+	out := slices.Clone(seeders)
+	for i, s := range out {
+		if x, ok := s.(*external); ok && x.name == "semgrep" {
+			out[i] = newSemgrep(entries)
+		}
+	}
+	return out
+}
+
 // External returns the adapters for scanners the operator may have installed.
 func External() []Seeder {
 	return []Seeder{
-		&external{
-			name: "semgrep", bin: "semgrep", network: netDownloads, site: "semgrep.dev", leads: semgrepLeads,
-			versionArgs: []string{"--version"},
-			// A named rule set, not "auto": semgrep refuses --config auto
-			// with metrics off, and metrics stay off so that nothing about
-			// the scanned project is sent. The rules are still downloaded.
-			targetIgnore: ".semgrepignore",
-			args: func(root string, _ []walk.File, _ string) ([]string, bool) {
-				return []string{"scan", "--json", "--quiet", "--config", "p/default", "--metrics", "off", root}, true
-			},
-		},
+		newSemgrep(nil),
 		&external{
 			name: "gitleaks", bin: "gitleaks", network: netLocal, site: "gitleaks.io", leads: gitleaksLeads,
 			versionArgs: []string{"version"},
@@ -138,8 +208,8 @@ func External() []Seeder {
 			// gitleaks reads .gitleaks.toml from the scanned directory unless
 			// --config names a file, and .gitleaksignore from its working
 			// directory. The file Spackle passes only extends the defaults.
-			args: func(root string, _ []walk.File, work string) ([]string, bool) {
-				return []string{"dir", "--config", filepath.Join(work, "gitleaks.toml"), "--report-format", "json", "--report-path", "-", "--redact", "--no-banner", "--exit-code", "0", root}, true
+			args: func(root string, _ []walk.File, work string) ([]string, bool, error) {
+				return []string{"dir", "--config", filepath.Join(work, "gitleaks.toml"), "--report-format", "json", "--report-path", "-", "--redact", "--no-banner", "--exit-code", "0", root}, true, nil
 			},
 		},
 		&external{
@@ -149,8 +219,8 @@ func External() []Seeder {
 			quietExit: []int{128},
 			// --config overrides the osv-scanner.toml it would read next to
 			// each manifest.
-			args: func(root string, _ []walk.File, work string) ([]string, bool) {
-				return []string{"scan", "source", "--config", filepath.Join(work, "osv-scanner.toml"), "--format", "json", "-r", root}, true
+			args: func(root string, _ []walk.File, work string) ([]string, bool, error) {
+				return []string{"scan", "source", "--config", filepath.Join(work, "osv-scanner.toml"), "--format", "json", "-r", root}, true, nil
 			},
 		},
 		&external{
@@ -158,8 +228,8 @@ func External() []Seeder {
 			versionArgs: []string{"--version"},
 			// trivy reads trivy.yaml and .trivyignore from its working
 			// directory, which is the empty work directory.
-			args: func(root string, _ []walk.File, _ string) ([]string, bool) {
-				return []string{"fs", "--format", "json", "--quiet", "--scanners", "vuln,misconfig", root}, true
+			args: func(root string, _ []walk.File, _ string) ([]string, bool, error) {
+				return []string{"fs", "--format", "json", "--quiet", "--scanners", "vuln,misconfig", root}, true, nil
 			},
 		},
 		&external{
@@ -167,14 +237,14 @@ func External() []Seeder {
 			versionArgs: []string{"--version"},
 			// hadolint reads .hadolint.yaml from its working directory, which
 			// is the empty work directory, so the files are named in full.
-			args: func(root string, files []walk.File, _ string) ([]string, bool) {
+			args: func(root string, files []walk.File, _ string) ([]string, bool, error) {
 				argv := []string{"--format", "json"}
 				for _, f := range files {
 					if f.Lang == "dockerfile" {
 						argv = append(argv, filepath.Join(root, filepath.FromSlash(f.Rel)))
 					}
 				}
-				return argv, len(argv) > 2
+				return argv, len(argv) > 2, nil
 			},
 		},
 	}
@@ -253,7 +323,7 @@ func (e *external) Available() (bool, string) {
 }
 
 func (e *external) Run(ctx context.Context, root string, files []walk.File) ([]Lead, error) {
-	e.setNote("")
+	e.setNote(e.rules)
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, fmt.Errorf("%s was not run: the target path %s cannot be made absolute: %w; pass an existing directory", e.name, root, err)
@@ -270,7 +340,10 @@ func (e *external) Run(ctx context.Context, root string, files []walk.File) ([]L
 	if err := writeNeutralConfigs(work); err != nil {
 		return nil, fmt.Errorf("%s was not run: %w", e.name, err)
 	}
-	argv, ok := e.args(absRoot, files, work)
+	argv, ok, err := e.args(absRoot, files, work)
+	if err != nil {
+		return nil, fmt.Errorf("%s was not run: %w; fix the entry in spackle.toml", e.name, err)
+	}
 	if !ok {
 		return nil, nil
 	}
@@ -325,7 +398,7 @@ func (e *external) Run(ctx context.Context, root string, files []walk.File) ([]L
 			note = ign
 		}
 	}
-	e.setNote(note)
+	e.setNote(strings.TrimSpace(e.rules + " " + note))
 	return leads, nil
 }
 

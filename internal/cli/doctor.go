@@ -121,7 +121,7 @@ func doctorChecks(ctx context.Context, cfg config.Config) []check {
 	for _, s := range seed.Builtin() {
 		out = append(out, check{"Seeders", s.Name(), "ok", "built in"})
 	}
-	for _, s := range seed.External() {
+	for _, s := range seed.WithSemgrepConfig(seed.External(), cfg.Scan.Semgrep.Config) {
 		if cfg.Scan.Scanners != nil && !slices.Contains(cfg.Scan.Scanners, s.Name()) {
 			out = append(out, check{"Seeders", s.Name(), "off", engine.DisabledScannerNote})
 			continue
@@ -130,6 +130,11 @@ func doctorChecks(ctx context.Context, cfg config.Config) []check {
 		st := "missing"
 		if ok {
 			st, note = scannerVersionCheck(ctx, s)
+		}
+		// Before a run, a scanner's note says how it is configured, such
+		// as the rules Semgrep runs when they are not the default.
+		if n, isNoter := s.(seed.Noter); isNoter && n.Note() != "" {
+			note = n.Note() + " " + note
 		}
 		out = append(out, check{"Seeders", s.Name(), st, note})
 	}

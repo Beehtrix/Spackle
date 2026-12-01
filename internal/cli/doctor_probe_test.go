@@ -110,3 +110,28 @@ func TestDoctorShowsScannersTheConfigLeavesOut(t *testing.T) {
 		t.Errorf("output:\n%s", stdout)
 	}
 }
+
+// doctor names the rules Semgrep is configured to run when they are not
+// the default pack.
+func TestDoctorShowsSemgrepRules(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "spackle.toml")
+	body := "state_dir = " + strconv.Quote(filepath.ToSlash(filepath.Join(dir, "state"))) + "\n\n" +
+		"[sandbox]\nruntime = \"none\"\n\n[scan.semgrep]\nconfig = [\"p/python\", \".semgrep\"]\n"
+	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, _ := run("doctor", "--config", cfg)
+	if code != ExitOK {
+		t.Fatalf("exit = %d\n%s", code, stdout)
+	}
+	line := ""
+	for _, l := range strings.Split(stdout, "\n") {
+		if strings.Contains(l, "semgrep") {
+			line = l
+		}
+	}
+	if !strings.Contains(line, "Rules: p/python, .semgrep.") {
+		t.Errorf("semgrep row = %q\n%s", line, stdout)
+	}
+}

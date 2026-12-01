@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BurntSushi/toml"
 
@@ -141,10 +144,56 @@ type Scan struct {
 	// is absent) lets every installed one run; an empty list runs none.
 	// The built-in rules always run.
 	Scanners []string `toml:"scanners"`
+	// Semgrep chooses the rules Semgrep runs.
+	Semgrep Semgrep `toml:"semgrep"`
 	// Baseline is the path of a baseline file (written by spackle
 	// baseline). A finding that matches one of its entries is accepted:
 	// still reported, but it does not fail the run.
 	Baseline string `toml:"baseline"`
+}
+
+// Semgrep is [scan.semgrep].
+type Semgrep struct {
+	// Config lists what Semgrep's --config is given: registry packs or
+	// rules ("p/default", "r/<rule id>"), or paths of rule files or
+	// directories relative to the target root. A path is used only when
+	// it comes from a file named with --config, never from a spackle.toml
+	// found in the working directory, which is often the code being
+	// scanned.
+	Config []string `toml:"config"`
+}
+
+// DefaultSemgrepConfig is the rule set Semgrep runs when [scan.semgrep]
+// config is not set.
+var DefaultSemgrepConfig = []string{"p/default"}
+
+// IsSemgrepPack reports whether a [scan.semgrep] config entry names a
+// registry pack or rule (p/... or r/...). Every other entry is a path
+// relative to the target root.
+func IsSemgrepPack(entry string) bool {
+	return strings.HasPrefix(entry, "p/") || strings.HasPrefix(entry, "r/")
+}
+
+// checkSemgrepEntry says what is wrong with a [scan.semgrep] config entry,
+// or returns "".
+func checkSemgrepEntry(e string) string {
+	if strings.TrimSpace(e) == "" || strings.ContainsRune(e, 0) {
+		return "[scan.semgrep] config has an empty entry"
+	}
+	if IsSemgrepPack(e) {
+		if len(e) == 2 || strings.IndexFunc(e, unicode.IsSpace) >= 0 {
+			return fmt.Sprintf("[scan.semgrep] config entry %q names no registry pack or rule: write p/<pack> or r/<rule id>", e)
+		}
+		return ""
+	}
+	slash := strings.ReplaceAll(e, `\`, "/")
+	if strings.HasPrefix(slash, "/") || filepath.IsAbs(e) || filepath.VolumeName(e) != "" || (len(e) >= 2 && e[1] == ':') {
+		return fmt.Sprintf("[scan.semgrep] config entry %q is absolute: give rule paths relative to the target root", e)
+	}
+	if c := path.Clean(slash); c == ".." || strings.HasPrefix(c, "../") {
+		return fmt.Sprintf("[scan.semgrep] config entry %q leaves the target: rule paths must stay inside the target root", e)
+	}
+	return ""
 }
 
 // NamePlaceholder is replaced by the test name in [test] single.
@@ -232,6 +281,7 @@ func Default() Config {
 			Timeout: Duration{2 * time.Minute},
 			Images:  lang.DefaultImages(),
 		},
+		Scan:     Scan{Semgrep: Semgrep{Config: slices.Clone(DefaultSemgrepConfig)}},
 		Fix:      Fix{MaxAttempts: 3},
 		Output:   Output{Formats: []string{"terminal"}, FailOn: "high", FailOnConfidence: "plausible"},
 		StateDir: ".spackle",
@@ -272,6 +322,9 @@ func Load(path string) (Config, string, error) {
 	// the key out.
 	if md.IsDefined("scan", "scanners") && file.Scan.Scanners == nil {
 		file.Scan.Scanners = []string{}
+	}
+	if md.IsDefined("scan", "semgrep", "config") && len(file.Scan.Semgrep.Config) == 0 {
+		return Config{}, "", fmt.Errorf("config %s: [scan.semgrep] config is empty: name at least one pack or rule path, or leave semgrep out of [scan] scanners to not run it", path)
 	}
 	var ignored []string
 	if !explicit {
@@ -393,6 +446,23 @@ func untrust(file *Config, md toml.MetaData) []string {
 		drop("output.dir")
 		file.Output.Dir = ""
 	}
+	// A rule path names rules inside the target, which is untrusted
+	// content: only the operator's own configuration may choose one.
+	// Registry packs are kept. With nothing kept, the default pack runs.
+	if sc := file.Scan.Semgrep.Config; len(sc) > 0 {
+		var packs, paths []string
+		for _, e := range sc {
+			if IsSemgrepPack(e) {
+				packs = append(packs, e)
+			} else {
+				paths = append(paths, e)
+			}
+		}
+		if len(paths) > 0 {
+			drop("scan.semgrep.config paths (" + strings.Join(paths, ", ") + ")")
+			file.Scan.Semgrep.Config = packs
+		}
+	}
 	return out
 }
 
@@ -482,6 +552,9 @@ func (c *Config) merge(file Config) {
 	}
 	if file.Scan.Scanners != nil {
 		c.Scan.Scanners = file.Scan.Scanners
+	}
+	if len(file.Scan.Semgrep.Config) > 0 {
+		c.Scan.Semgrep.Config = file.Scan.Semgrep.Config
 	}
 	if file.Scan.Baseline != "" {
 		c.Scan.Baseline = file.Scan.Baseline
@@ -661,6 +734,11 @@ func (c Config) Validate() error {
 	for _, s := range c.Scan.Scanners {
 		if !slices.Contains(ExternalScanners, s) {
 			add("[scan] scanners names %q, which is not one of the external scanners (%s)", s, strings.Join(ExternalScanners, ", "))
+		}
+	}
+	for _, e := range c.Scan.Semgrep.Config {
+		if msg := checkSemgrepEntry(e); msg != "" {
+			add("%s", msg)
 		}
 	}
 	checkVector := func(key string, v []string) {
