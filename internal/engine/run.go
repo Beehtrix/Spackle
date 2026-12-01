@@ -154,135 +154,28 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		return Result{}, err
 	}
 	stateDir := opts.Config.StateDir
-
-	root := tgt.Raw
+	if err := validateScanOptions(opts, tgt, agentic); err != nil {
+		return Result{}, err
+	}
+	tree, err := prepareTree(ctx, &opts, tgt, runID, agentic)
+	if err != nil {
+		return Result{}, err
+	}
+	// The clone belongs to the run. When no run comes of it (it is
+	// refused, not confirmed, or a dry run), nothing would ever list
+	// or remove the clone, so it is removed here.
 	runCreated := false
-	if tgt.Kind == target.KindGit && opts.Config.Offline {
-		return Result{}, fmt.Errorf("%w: %w: cloning %s would leave this machine. Clone it yourself and scan the directory, or drop --offline", ErrRefused, llm.ErrOffline, tgt.Display)
-	}
-	if opts.Config.Offline && opts.Config.Fix.PR && opts.Config.Fix.On() {
-		return Result{}, fmt.Errorf("%w: %w: --pr pushes a branch and calls gh to open a pull request, which would leave this machine. Drop --pr (or pr in [fix]) and push the fix branch yourself, or drop --offline", ErrRefused, llm.ErrOffline)
-	}
-	if opts.Ref != "" && tgt.Kind != target.KindGit {
-		return Result{}, fmt.Errorf("%w: --ref names a branch or tag of a git URL target, and %s is not one. For a directory, check out the branch yourself", ErrRefused, tgt.Display)
-	}
-	if opts.Resume != "" {
-		switch {
-		case tgt.Kind != target.KindPath:
-			return Result{}, fmt.Errorf("%w: --resume continues a scan of a directory, and %s is not one", ErrRefused, tgt.Display)
-		case opts.DryRun:
-			return Result{}, fmt.Errorf("%w: --resume and --dry-run cannot be combined: a dry run plans nothing to continue", ErrRefused)
-		case !agentic:
-			return Result{}, fmt.Errorf("%w: --resume continues the investigations of an earlier run, which needs a model. Set [model] in spackle.toml, or pass --provider and --model", ErrRefused)
-		}
-	}
-	if countTrue(opts.Since != "", opts.Changed, opts.Staged) > 1 {
-		return Result{}, fmt.Errorf("%w: --since, --changed and --staged choose different file sets; give one", ErrRefused)
-	}
-	if opts.Staged && opts.Resume != "" {
-		return Result{}, fmt.Errorf("%w: --staged scans what the next commit would contain, which changes with every git add, so it cannot resume a run. Scan again with --staged", ErrRefused)
-	}
-	if d := diffBase(opts); d != nil && tgt.Kind != target.KindPath {
-		return Result{}, fmt.Errorf("%w: %s", ErrRefused, d.notLocal(tgt.Display))
-	}
-	if tgt.Kind == target.KindGit {
-		root = CloneDir(stateDir, runID)
-		if opts.Ref != "" {
-			say("Cloning %s at %s", tgt.Display, opts.Ref)
-		} else {
-			say("Cloning %s", tgt.Display)
-		}
-		// git clone would create the directory with the user's umask. Made
-		// here first, owner-only like the rest of the state directory, it
-		// keeps the cloned source as private as the run's own files.
-		if err := os.MkdirAll(root, 0o700); err != nil {
-			return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
-		}
-		if err := gitx.CloneRef(ctx, tgt.Raw, root, opts.Ref); err != nil {
-			_ = os.RemoveAll(root)
-			return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
-		}
-		// The clone belongs to the run. When no run comes of it (it is
-		// refused, not confirmed, or a dry run), nothing would ever list
-		// or remove the clone, so it is removed here.
-		clone := root
+	if tree.clone != "" {
 		defer func() {
 			if !runCreated {
-				_ = os.RemoveAll(clone)
+				_ = os.RemoveAll(tree.clone)
 			}
 		}()
 	}
-	// Every later stage needs an absolute root: the tool registry refuses a
-	// relative one, because a relative path would silently mean "wherever
-	// the process happens to be".
-	if abs, aerr := filepath.Abs(root); aerr == nil {
-		root = abs
+	if tree.cleanup != nil {
+		defer tree.cleanup()
 	}
-
-	var resume *resumeState
-	if opts.Resume != "" {
-		if resume, err = loadResume(ctx, stateDir, opts.Resume, root, opts.Force); err != nil {
-			return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
-		}
-		// A resumed run covers the files the earlier run covered. Without
-		// a diff flag it takes the earlier run's; a different one would
-		// mix two file sets in one report.
-		switch {
-		case diffBase(opts) == nil:
-			opts.Since, opts.Changed = resume.since, resume.changed
-		case opts.Since != resume.since || opts.Changed != resume.changed:
-			return Result{}, fmt.Errorf("%w: --resume: run %s was %s, and this scan asks for %s. Resume it without --since or --changed to keep its file set",
-				ErrRefused, resume.runID, describeDiffBase(resume.since, resume.changed), describeDiffBase(opts.Since, opts.Changed))
-		}
-		// The same holds for the scope inside the changed files.
-		switch {
-		case opts.DiffScope == "":
-			opts.DiffScope = resume.diffScope
-		case (resume.since != "" || resume.changed) && linesScope(opts.DiffScope) != linesScope(resume.diffScope):
-			return Result{}, fmt.Errorf("%w: --resume: run %s reported %s, and this scan asks for --diff-scope %s. Resume it without --diff-scope to keep its scope",
-				ErrRefused, resume.runID, describeDiffScope(resume.diffScope), opts.DiffScope)
-		}
-	}
-	if err := checkDiffScope(opts); err != nil {
-		return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
-	}
-
-	// A diff scan needs its file list before anything else is done, so a
-	// revision git does not know refuses the run at once.
-	var changed map[string]bool
-	var keep func(seed.Lead) bool
-	if diffBase(opts) != nil {
-		if changed, err = changedSince(ctx, root, diffBase(opts), stateDir); err != nil {
-			return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
-		}
-		if linesScope(opts.DiffScope) {
-			lines, lerr := changedLines(ctx, root, diffBase(opts), stateDir)
-			if lerr != nil {
-				return Result{}, fmt.Errorf("%w: %w", ErrRefused, lerr)
-			}
-			keep = onChangedLines(lines)
-		}
-	}
-	// A --staged scan reads what the commit will contain: the staged
-	// content, exported from the index. Everything that reads the files
-	// (map, seeders, investigations, fingerprints) reads the export; the
-	// run still records the checkout as its target, and the paths are the
-	// same relative ones.
-	scanRoot, stagedNoFix := root, false
-	if opts.Staged {
-		var cleanup func()
-		if scanRoot, cleanup, err = exportStaged(ctx, root, stateDir, runID); err != nil {
-			return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
-		}
-		defer cleanup()
-		// A fix is built on the working tree, which is not what was
-		// scanned, so a staged scan writes none.
-		if agentic && opts.Config.Fix.On() {
-			off := false
-			opts.Config.Fix.Enabled = &off
-			stagedNoFix = true
-		}
-	}
+	root, scanRoot, resume, changed, keep := tree.root, tree.scanRoot, tree.resume, tree.changed, tree.keep
 
 	// Map and seed before asking for confirmation, so the estimate reflects
 	// the real number of leads. Neither stage uses a model or costs money.
@@ -326,7 +219,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		scanNotes = append(scanNotes, diffNote(diffBase(opts).label, len(changed), leftOut))
 		if opts.Staged {
 			scanNotes = append(scanNotes, stagedNote(ctx, root, stateDir, changed))
-			if stagedNoFix {
+			if tree.stagedNoFix {
 				scanNotes = append(scanNotes, stagedNoFixNote)
 			}
 		}
@@ -346,45 +239,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	}
 
 	if opts.DryRun {
-		plan := &Plan{
-			Target: tgt.Display, TargetKind: string(tgt.Kind), Mode: ledger.ModeDeterministic,
-			Files: m.FileCount, Languages: m.LanguageNames(), NotRead: []string{}, Seeders: statuses,
-			Leads: len(leads), LeadsByClass: map[string]int{}, LeadsBySeverity: map[string]int{},
-			Estimate: "No model is configured: the scan runs the deterministic stages only and costs nothing.",
-			Notes:    append([]string{}, scanNotes...),
-		}
-		if plan.Languages == nil {
-			plan.Languages = []string{}
-		}
-		for _, s := range m.Skipped {
-			plan.NotRead = append(plan.NotRead, fmt.Sprintf("%s (%s)", s.Rel, s.Reason))
-		}
-		for _, l := range leads {
-			plan.LeadsByClass[l.Class]++
-			plan.LeadsBySeverity[l.Severity]++
-		}
-		if agentic {
-			est := estimate(opts.Config, defaultProv, llm.NewPricer(llm.PricesFromConfig(opts.Config.Pricing)), len(leads))
-			plan.Mode, plan.Model = ledger.ModeAgentic, est.Model
-			plan.Investigations, plan.Estimate = est.Investigations, est.String()
-			// With nobody to confirm the estimate, the real run is
-			// refused when its dollar cap cannot hold. A dry run is how
-			// a CI setup is checked, so it says so here. With somebody to
-			// confirm it but no terminal to answer on, the real run of a
-			// paid model is refused too.
-			switch {
-			case opts.Confirm == nil:
-				if why := unpricedRefusal(opts.Config, opts.Config.ForStage(config.StageInvestigator), est); why != "" {
-					plan.Notes = append(plan.Notes, "A real run with these settings would be refused: "+why)
-				}
-			case !est.Local && !opts.Interactive:
-				plan.Notes = append(plan.Notes, "A real run with these settings would be refused: there is no terminal to confirm the estimate on. Pass --yes to accept it in advance.")
-			}
-		}
-		if tgt.Kind == target.KindGit {
-			plan.Notes = append(plan.Notes, "The repository was cloned to map it, and the clone was removed again.")
-		}
-		return Result{Plan: plan}, nil
+		return Result{Plan: buildPlan(opts, tgt, m, leads, statuses, scanNotes, agentic, defaultProv)}, nil
 	}
 
 	if agentic {
@@ -403,7 +258,6 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	runCreated = true
 	defer r.done(&err)
 	r.changed, r.resume = changed, resume
-	led := r.led
 	if agentic {
 		rt, derr := detectRuntime(ctx, opts.DetectRuntime, r.cfg.Sandbox.Runtime)
 		why := ""
@@ -443,40 +297,9 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		return Result{}, err
 	}
 
-	mapSeq, err := led.Append(startSeq, ledger.TypeMap, mapSummary(m))
+	mapSeq, leadSeq, err := r.recordMapAndLeads(startSeq, m, scanNotes, statuses, leads)
 	if err != nil {
 		return Result{}, err
-	}
-	for _, s := range m.Skipped {
-		if _, err := led.Append(mapSeq, ledger.TypeNote, fmt.Sprintf("Not read: %s (%s)", s.Rel, s.Reason)); err != nil {
-			return Result{}, err
-		}
-	}
-	for _, note := range scanNotes {
-		if _, err := led.Append(mapSeq, ledger.TypeNote, note); err != nil {
-			return Result{}, err
-		}
-	}
-	for _, l := range m.Languages {
-		if !proglang.Supported(l.Lang) && l.Files > 0 && isAppLanguage(l.Lang) {
-			note := fmt.Sprintf("%s (%d files): findings and analysis only. Proofs are auto-run for %s in this version.", l.Lang, l.Files, proglang.DisplayList())
-			if _, err := led.Append(mapSeq, ledger.TypeNote, note); err != nil {
-				return Result{}, err
-			}
-		}
-	}
-	for _, st := range statuses {
-		if _, err := led.Append(mapSeq, ledger.TypeSeeder, ledger.SeederStatus(st)); err != nil {
-			return Result{}, err
-		}
-	}
-	leadSeq := map[string]int64{}
-	for _, l := range leads {
-		seq, err := led.Append(mapSeq, ledger.TypeLead, l)
-		if err != nil {
-			return Result{}, err
-		}
-		leadSeq[l.ID] = seq
 	}
 
 	var findings []finding.Finding
@@ -500,6 +323,246 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 	}
 
 	return r.end(startSeq, outcome)
+}
+
+// validateScanOptions refuses the option combinations a scan of a
+// directory or a git URL cannot honor.
+func validateScanOptions(opts Options, tgt target.Target, agentic bool) error {
+	if tgt.Kind == target.KindGit && opts.Config.Offline {
+		return fmt.Errorf("%w: %w: cloning %s would leave this machine. Clone it yourself and scan the directory, or drop --offline", ErrRefused, llm.ErrOffline, tgt.Display)
+	}
+	if opts.Config.Offline && opts.Config.Fix.PR && opts.Config.Fix.On() {
+		return fmt.Errorf("%w: %w: --pr pushes a branch and calls gh to open a pull request, which would leave this machine. Drop --pr (or pr in [fix]) and push the fix branch yourself, or drop --offline", ErrRefused, llm.ErrOffline)
+	}
+	if opts.Ref != "" && tgt.Kind != target.KindGit {
+		return fmt.Errorf("%w: --ref names a branch or tag of a git URL target, and %s is not one. For a directory, check out the branch yourself", ErrRefused, tgt.Display)
+	}
+	if opts.Resume != "" {
+		switch {
+		case tgt.Kind != target.KindPath:
+			return fmt.Errorf("%w: --resume continues a scan of a directory, and %s is not one", ErrRefused, tgt.Display)
+		case opts.DryRun:
+			return fmt.Errorf("%w: --resume and --dry-run cannot be combined: a dry run plans nothing to continue", ErrRefused)
+		case !agentic:
+			return fmt.Errorf("%w: --resume continues the investigations of an earlier run, which needs a model. Set [model] in spackle.toml, or pass --provider and --model", ErrRefused)
+		}
+	}
+	if countTrue(opts.Since != "", opts.Changed, opts.Staged) > 1 {
+		return fmt.Errorf("%w: --since, --changed and --staged choose different file sets; give one", ErrRefused)
+	}
+	if opts.Staged && opts.Resume != "" {
+		return fmt.Errorf("%w: --staged scans what the next commit would contain, which changes with every git add, so it cannot resume a run. Scan again with --staged", ErrRefused)
+	}
+	if d := diffBase(opts); d != nil && tgt.Kind != target.KindPath {
+		return fmt.Errorf("%w: %s", ErrRefused, d.notLocal(tgt.Display))
+	}
+	return nil
+}
+
+// scanTree is the tree a scan reads, as prepareTree leaves it.
+type scanTree struct {
+	// root is the absolute target directory, or the clone of a git URL.
+	root string
+	// scanRoot is what the stages read: root, or the export of the
+	// index for a --staged scan.
+	scanRoot string
+	// clone is the clone of a git URL target, removed when no run comes
+	// of it; empty otherwise.
+	clone string
+	// cleanup removes the export of a --staged scan; nil otherwise.
+	cleanup func()
+	resume  *resumeState
+	changed map[string]bool
+	keep    func(seed.Lead) bool
+	// stagedNoFix is set when a --staged scan turned fixes off.
+	stagedNoFix bool
+}
+
+// prepareTree clones a git URL target, loads the run a resumed scan
+// continues, lists the files of a diff scan and exports the index of a
+// --staged scan. It adjusts opts to what it finds. On an error nothing
+// it made is left behind.
+func prepareTree(ctx context.Context, opts *Options, tgt target.Target, runID string, agentic bool) (t scanTree, err error) {
+	stateDir := opts.Config.StateDir
+	t.root = tgt.Raw
+	defer func() {
+		if err != nil && t.clone != "" {
+			_ = os.RemoveAll(t.clone)
+		}
+	}()
+	if tgt.Kind == target.KindGit {
+		t.root = CloneDir(stateDir, runID)
+		if opts.Ref != "" {
+			progressf(opts.Progress, "Cloning %s at %s", tgt.Display, opts.Ref)
+		} else {
+			progressf(opts.Progress, "Cloning %s", tgt.Display)
+		}
+		// git clone would create the directory with the user's umask. Made
+		// here first, owner-only like the rest of the state directory, it
+		// keeps the cloned source as private as the run's own files.
+		if err := os.MkdirAll(t.root, 0o700); err != nil {
+			return scanTree{}, fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+		if err := gitx.CloneRef(ctx, tgt.Raw, t.root, opts.Ref); err != nil {
+			_ = os.RemoveAll(t.root)
+			return scanTree{}, fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+		t.clone = t.root
+	}
+	// Every later stage needs an absolute root: the tool registry refuses a
+	// relative one, because a relative path would silently mean "wherever
+	// the process happens to be".
+	if abs, aerr := filepath.Abs(t.root); aerr == nil {
+		t.root = abs
+	}
+
+	if opts.Resume != "" {
+		resume, err := loadResume(ctx, stateDir, opts.Resume, t.root, opts.Force)
+		if err != nil {
+			return scanTree{}, fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+		// A resumed run covers the files the earlier run covered. Without
+		// a diff flag it takes the earlier run's; a different one would
+		// mix two file sets in one report.
+		switch {
+		case diffBase(*opts) == nil:
+			opts.Since, opts.Changed = resume.since, resume.changed
+		case opts.Since != resume.since || opts.Changed != resume.changed:
+			return scanTree{}, fmt.Errorf("%w: --resume: run %s was %s, and this scan asks for %s. Resume it without --since or --changed to keep its file set",
+				ErrRefused, resume.runID, describeDiffBase(resume.since, resume.changed), describeDiffBase(opts.Since, opts.Changed))
+		}
+		// The same holds for the scope inside the changed files.
+		switch {
+		case opts.DiffScope == "":
+			opts.DiffScope = resume.diffScope
+		case (resume.since != "" || resume.changed) && linesScope(opts.DiffScope) != linesScope(resume.diffScope):
+			return scanTree{}, fmt.Errorf("%w: --resume: run %s reported %s, and this scan asks for --diff-scope %s. Resume it without --diff-scope to keep its scope",
+				ErrRefused, resume.runID, describeDiffScope(resume.diffScope), opts.DiffScope)
+		}
+		t.resume = resume
+	}
+	if err := checkDiffScope(*opts); err != nil {
+		return scanTree{}, fmt.Errorf("%w: %w", ErrRefused, err)
+	}
+
+	// A diff scan needs its file list before anything else is done, so a
+	// revision git does not know refuses the run at once.
+	if diffBase(*opts) != nil {
+		if t.changed, err = changedSince(ctx, t.root, diffBase(*opts), stateDir); err != nil {
+			return scanTree{}, fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+		if linesScope(opts.DiffScope) {
+			lines, lerr := changedLines(ctx, t.root, diffBase(*opts), stateDir)
+			if lerr != nil {
+				return scanTree{}, fmt.Errorf("%w: %w", ErrRefused, lerr)
+			}
+			t.keep = onChangedLines(lines)
+		}
+	}
+	// A --staged scan reads what the commit will contain: the staged
+	// content, exported from the index. Everything that reads the files
+	// (map, seeders, investigations, fingerprints) reads the export; the
+	// run still records the checkout as its target, and the paths are the
+	// same relative ones.
+	t.scanRoot = t.root
+	if opts.Staged {
+		if t.scanRoot, t.cleanup, err = exportStaged(ctx, t.root, stateDir, runID); err != nil {
+			return scanTree{}, fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+		// A fix is built on the working tree, which is not what was
+		// scanned, so a staged scan writes none.
+		if agentic && opts.Config.Fix.On() {
+			off := false
+			opts.Config.Fix.Enabled = &off
+			t.stagedNoFix = true
+		}
+	}
+	return t, nil
+}
+
+// buildPlan says what a scan would read, run and cost, for --dry-run.
+func buildPlan(opts Options, tgt target.Target, m mapper.Map, leads []seed.Lead, statuses []seed.Status, scanNotes []string, agentic bool, defaultProv llm.Provider) *Plan {
+	plan := &Plan{
+		Target: tgt.Display, TargetKind: string(tgt.Kind), Mode: ledger.ModeDeterministic,
+		Files: m.FileCount, Languages: m.LanguageNames(), NotRead: []string{}, Seeders: statuses,
+		Leads: len(leads), LeadsByClass: map[string]int{}, LeadsBySeverity: map[string]int{},
+		Estimate: "No model is configured: the scan runs the deterministic stages only and costs nothing.",
+		Notes:    append([]string{}, scanNotes...),
+	}
+	if plan.Languages == nil {
+		plan.Languages = []string{}
+	}
+	for _, s := range m.Skipped {
+		plan.NotRead = append(plan.NotRead, fmt.Sprintf("%s (%s)", s.Rel, s.Reason))
+	}
+	for _, l := range leads {
+		plan.LeadsByClass[l.Class]++
+		plan.LeadsBySeverity[l.Severity]++
+	}
+	if agentic {
+		est := estimate(opts.Config, defaultProv, llm.NewPricer(llm.PricesFromConfig(opts.Config.Pricing)), len(leads))
+		plan.Mode, plan.Model = ledger.ModeAgentic, est.Model
+		plan.Investigations, plan.Estimate = est.Investigations, est.String()
+		// With nobody to confirm the estimate, the real run is
+		// refused when its dollar cap cannot hold. A dry run is how
+		// a CI setup is checked, so it says so here. With somebody to
+		// confirm it but no terminal to answer on, the real run of a
+		// paid model is refused too.
+		switch {
+		case opts.Confirm == nil:
+			if why := unpricedRefusal(opts.Config, opts.Config.ForStage(config.StageInvestigator), est); why != "" {
+				plan.Notes = append(plan.Notes, "A real run with these settings would be refused: "+why)
+			}
+		case !est.Local && !opts.Interactive:
+			plan.Notes = append(plan.Notes, "A real run with these settings would be refused: there is no terminal to confirm the estimate on. Pass --yes to accept it in advance.")
+		}
+	}
+	if tgt.Kind == target.KindGit {
+		plan.Notes = append(plan.Notes, "The repository was cloned to map it, and the clone was removed again.")
+	}
+	return plan
+}
+
+// recordMapAndLeads writes what mapping and seeding found to the ledger:
+// the map, its notes, the seeder statuses and every lead. It returns the
+// sequence number of the map event and of each lead event.
+func (r *runner) recordMapAndLeads(startSeq int64, m mapper.Map, scanNotes []string, statuses []seed.Status, leads []seed.Lead) (mapSeq int64, leadSeq map[string]int64, err error) {
+	mapSeq, err = r.led.Append(startSeq, ledger.TypeMap, mapSummary(m))
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, s := range m.Skipped {
+		if _, err := r.led.Append(mapSeq, ledger.TypeNote, fmt.Sprintf("Not read: %s (%s)", s.Rel, s.Reason)); err != nil {
+			return 0, nil, err
+		}
+	}
+	for _, note := range scanNotes {
+		if _, err := r.led.Append(mapSeq, ledger.TypeNote, note); err != nil {
+			return 0, nil, err
+		}
+	}
+	for _, l := range m.Languages {
+		if !proglang.Supported(l.Lang) && l.Files > 0 && isAppLanguage(l.Lang) {
+			note := fmt.Sprintf("%s (%d files): findings and analysis only. Proofs are auto-run for %s in this version.", l.Lang, l.Files, proglang.DisplayList())
+			if _, err := r.led.Append(mapSeq, ledger.TypeNote, note); err != nil {
+				return 0, nil, err
+			}
+		}
+	}
+	for _, st := range statuses {
+		if _, err := r.led.Append(mapSeq, ledger.TypeSeeder, ledger.SeederStatus(st)); err != nil {
+			return 0, nil, err
+		}
+	}
+	leadSeq = map[string]int64{}
+	for _, l := range leads {
+		seq, err := r.led.Append(mapSeq, ledger.TypeLead, l)
+		if err != nil {
+			return 0, nil, err
+		}
+		leadSeq[l.ID] = seq
+	}
+	return mapSeq, leadSeq, nil
 }
 
 // persist appends one finished finding to the ledger at once, so an
