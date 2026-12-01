@@ -347,7 +347,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 
 	if opts.DryRun {
 		plan := &Plan{
-			Target: tgt.Display, TargetKind: string(tgt.Kind), Mode: "deterministic",
+			Target: tgt.Display, TargetKind: string(tgt.Kind), Mode: ledger.ModeDeterministic,
 			Files: m.FileCount, Languages: m.LanguageNames(), NotRead: []string{}, Seeders: statuses,
 			Leads: len(leads), LeadsByClass: map[string]int{}, LeadsBySeverity: map[string]int{},
 			Estimate: "No model is configured: the scan runs the deterministic stages only and costs nothing.",
@@ -365,7 +365,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		}
 		if agentic {
 			est := estimate(opts.Config, defaultProv, llm.NewPricer(llm.PricesFromConfig(opts.Config.Pricing)), len(leads))
-			plan.Mode, plan.Model = "agentic", est.Model
+			plan.Mode, plan.Model = ledger.ModeAgentic, est.Model
 			plan.Investigations, plan.Estimate = est.Investigations, est.String()
 			// With nobody to confirm the estimate, the real run is
 			// refused when its dollar cap cannot hold. A dry run is how
@@ -419,9 +419,9 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		repoPrefix, _ = gitx.Prefix(ctx, root)
 	}
 	start := ledger.RunStart{
-		Command: "scan",
+		Command: ledger.CommandScan,
 		Target:  tgt.Display, TargetKind: string(tgt.Kind), Commit: commit, Ref: opts.Ref, RepoPrefix: repoPrefix,
-		Mode:      "deterministic",
+		Mode:      ledger.ModeDeterministic,
 		Isolation: "not used: no proof of concept was run",
 	}
 	if tgt.Kind == target.KindPath {
@@ -435,7 +435,7 @@ func Run(ctx context.Context, opts Options) (_ Result, err error) {
 		start.DiffScope = DiffScopeLines
 	}
 	if agentic {
-		start.Mode, start.Provider, start.Model = "agentic", defaultProv.Name(), defaultProv.Model()
+		start.Mode, start.Provider, start.Model = ledger.ModeAgentic, defaultProv.Name(), defaultProv.Model()
 		start.Isolation = r.lab.isolation()
 	}
 	startSeq, err := r.begin(start)
@@ -573,10 +573,9 @@ func (r *runner) recordFindings(mapSeq int64, findings []finding.Finding, parent
 		}
 	}
 	for _, f := range findings {
-		if err := f.Validate(); err != nil {
-			if _, aerr := r.led.Append(parent[f.ID], ledger.TypeReject, ledger.Reject{Stage: "engine", Intent: f.ID, Reason: err.Error()}); aerr != nil {
-				return aerr
-			}
+		if ok, err := acceptFinding(r.led, parent[f.ID], &f, ledger.RejectEngine, f.ID); err != nil {
+			return err
+		} else if !ok {
 			continue
 		}
 		r.prepare(&f)
@@ -585,6 +584,18 @@ func (r *runner) recordFindings(mapSeq int64, findings []finding.Finding, parent
 		}
 	}
 	return r.noteBaseline(mapSeq)
+}
+
+// acceptFinding validates a finding before it is recorded. A finding that
+// does not validate is recorded as a draft.reject event of stage, under
+// seq and named by intent, and is not accepted.
+func acceptFinding(led *ledger.Writer, seq int64, f *finding.Finding, stage, intent string) (bool, error) {
+	verr := f.Validate()
+	if verr == nil {
+		return true, nil
+	}
+	_, err := led.Append(seq, ledger.TypeReject, ledger.Reject{Stage: stage, Intent: intent, Reason: verr.Error()})
+	return false, err
 }
 
 // prepare completes a finding before it is written to the ledger: it sets
@@ -726,10 +737,9 @@ func (r *runner) deterministic(leads []seed.Lead, leadSeq map[string]int64) ([]f
 	parent := map[string]int64{}
 	for _, l := range leads {
 		f := FromLead(l, "No model is configured, so this lead was not investigated or demonstrated.")
-		if err := f.Validate(); err != nil {
-			if _, aerr := r.led.Append(leadSeq[l.ID], ledger.TypeReject, ledger.Reject{Stage: "seed", Intent: l.ID, Reason: err.Error()}); aerr != nil {
-				return nil, nil, aerr
-			}
+		if ok, err := acceptFinding(r.led, leadSeq[l.ID], &f, ledger.RejectSeed, l.ID); err != nil {
+			return nil, nil, err
+		} else if !ok {
 			continue
 		}
 		if _, seen := parent[f.ID]; !seen {

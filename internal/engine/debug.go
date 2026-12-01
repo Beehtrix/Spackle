@@ -215,12 +215,12 @@ func Debug(ctx context.Context, opts DebugOptions) (_ Result, err error) {
 		commit, _ = gitx.HeadSHA(ctx, root)
 	}
 	startSeq, err := r.begin(ledger.RunStart{
-		Command: "debug",
+		Command: ledger.CommandDebug,
 		Target:  tgt.Display, TargetKind: string(tgt.Kind), Commit: commit,
 		// The absolute directory, so verify re-runs the reproduction here
 		// wherever verify itself is run from.
 		TargetPath: root,
-		Mode:       "agentic", Provider: prov.Name(), Model: prov.Model(),
+		Mode:       ledger.ModeAgentic, Provider: prov.Name(), Model: prov.Model(),
 		Isolation: r.lab.isolation(),
 	})
 	if err != nil {
@@ -272,13 +272,13 @@ func Debug(ctx context.Context, opts DebugOptions) (_ Result, err error) {
 		return Result{}, r.fail(err)
 	}
 	if f != nil {
-		if verr := f.Validate(); verr != nil {
-			// An invalid finding here is a Spackle bug, not a target problem.
-			// Record it instead of reporting it.
-			if _, aerr := led.Append(mapSeq, ledger.TypeReject, ledger.Reject{Stage: "engine", Intent: f.ID, Reason: verr.Error()}); aerr != nil {
-				return Result{}, aerr
-			}
-		} else {
+		// An invalid finding here is a Spackle bug, not a target problem.
+		// Record it instead of reporting it.
+		ok, aerr := acceptFinding(led, mapSeq, f, ledger.RejectEngine, f.ID)
+		if aerr != nil {
+			return Result{}, aerr
+		}
+		if ok {
 			r.fingerprint(f)
 			if _, aerr := led.Append(mapSeq, ledger.TypeFinding, *f); aerr != nil {
 				return Result{}, aerr

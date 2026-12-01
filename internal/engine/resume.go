@@ -81,7 +81,7 @@ func loadResume(ctx context.Context, stateDir, id, root string, force bool) (*re
 	if err != nil {
 		return nil, fmt.Errorf("--resume: %w", err)
 	}
-	if run.Command != "scan" || run.Mode != "agentic" {
+	if run.Command != ledger.CommandScan || run.Mode != ledger.ModeAgentic {
 		return nil, fmt.Errorf("--resume: run %s planned no investigations (it was a %s %s), so there is nothing to continue", run.ID, run.Mode, run.Command)
 	}
 	if run.Staged {
@@ -138,7 +138,7 @@ func loadResume(ctx context.Context, stateDir, id, root string, force bool) (*re
 // Resumable reports whether a stored run stopped on its budget with planned
 // investigations it did not reach, which scan --resume can continue.
 func Resumable(run report.Run) bool {
-	if run.Command != "scan" || run.Mode != "agentic" || run.Outcome != ledger.OutcomeBudgetExhausted || run.Staged {
+	if run.Command != ledger.CommandScan || run.Mode != ledger.ModeAgentic || run.Outcome != ledger.OutcomeBudgetExhausted || run.Staged {
 		return false
 	}
 	for _, skip := range run.Skipped {

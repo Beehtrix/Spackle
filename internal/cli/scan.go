@@ -246,7 +246,7 @@ func printPlan(env Env, cfg config.Config, p engine.Plan) error {
 			fmt.Fprintf(w, "  %s: %s\n", group.label, strings.Join(parts, ", "))
 		}
 	}
-	if p.Mode == "agentic" {
+	if p.Mode == ledger.ModeAgentic {
 		fmt.Fprintf(w, "\nInvestigations planned: up to %d\n", p.Investigations)
 	}
 	fmt.Fprintf(w, "\n%s\n", p.Estimate)

@@ -8,7 +8,7 @@ package ledger
 type RunStart struct {
 	RunID      string `json:"run_id"`
 	Version    string `json:"version"`
-	Command    string `json:"command"`     // scan|debug|verify
+	Command    string `json:"command"`     // one of the Command constants
 	Target     string `json:"target"`      // as the operator gave it, with credentials removed
 	TargetKind string `json:"target_kind"` // path|git|url
 	// TargetPath is the absolute directory that was scanned, for a path
@@ -34,7 +34,7 @@ type RunStart struct {
 	// DiffScope is "lines" when the diff scan reported only leads on the
 	// changed lines (scan --diff-scope lines), and empty for whole files.
 	DiffScope string `json:"diff_scope,omitempty"`
-	Mode      string `json:"mode"` // deterministic|agentic
+	Mode      string `json:"mode"` // one of the Mode constants
 	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Offline   bool   `json:"offline,omitempty"`
@@ -44,6 +44,20 @@ type RunStart struct {
 	ScopeSource string `json:"scope_source,omitempty"`
 	Isolation   string `json:"isolation,omitempty"` // sandbox profile summary, or "no container runtime"
 }
+
+// Commands a run.start event records. They are stored in ledgers, so a
+// value is never changed, only added.
+const (
+	CommandScan  = "scan"
+	CommandDebug = "debug"
+)
+
+// Modes a run.start event records: whether a model investigated the
+// target. They are stored in ledgers, so a value is never changed.
+const (
+	ModeDeterministic = "deterministic"
+	ModeAgentic       = "agentic"
+)
 
 // MapSummary is the data of a map event.
 type MapSummary struct {
@@ -118,10 +132,21 @@ const (
 
 // Reject is the data of a draft.reject event.
 type Reject struct {
-	Stage  string `json:"stage"`
+	Stage  string `json:"stage"` // a model stage, or one of the Reject constants
 	Intent string `json:"intent,omitempty"`
 	Reason string `json:"reason"`
 }
+
+// Stages that reject a draft by validation rather than by a model. They
+// are stored in ledgers, so a value is never changed, only added.
+const (
+	// RejectEngine drops a finding the engine built that does not validate.
+	RejectEngine = "engine"
+	// RejectSeed and RejectDAST drop a scanner or live-target lead whose
+	// finding does not validate.
+	RejectSeed = "seed"
+	RejectDAST = "dast"
+)
 
 // SandboxRun is the data of a sandbox.run event.
 type SandboxRun struct {

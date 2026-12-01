@@ -174,13 +174,13 @@ func runLive(ctx context.Context, opts Options, tgt target.Target, clock func() 
 	led, runDir := r.led, r.runDir
 
 	start := ledger.RunStart{
-		Command: "scan",
-		Target:  tgt.Display, TargetKind: string(tgt.Kind), Mode: "deterministic",
+		Command: ledger.CommandScan,
+		Target:  tgt.Display, TargetKind: string(tgt.Kind), Mode: ledger.ModeDeterministic,
 		Scope: grant.Summary(), ScopeSource: grant.Source(),
 		Isolation: "not used: running-target findings are demonstrated by recorded requests, not by sandboxed code",
 	}
 	if agentic {
-		start.Mode, start.Provider, start.Model = "agentic", defaultProv.Name(), defaultProv.Model()
+		start.Mode, start.Provider, start.Model = ledger.ModeAgentic, defaultProv.Name(), defaultProv.Model()
 	}
 	startSeq, err := r.begin(start)
 	if err != nil {
@@ -273,10 +273,9 @@ func runLive(ctx context.Context, opts Options, tgt target.Target, clock func() 
 			return Result{}, err
 		}
 		f := liveFinding(l)
-		if verr := f.Validate(); verr != nil {
-			if _, aerr := led.Append(seq, ledger.TypeReject, ledger.Reject{Stage: "dast", Intent: l.ID, Reason: verr.Error()}); aerr != nil {
-				return Result{}, aerr
-			}
+		if ok, aerr := acceptFinding(led, seq, &f, ledger.RejectDAST, l.ID); aerr != nil {
+			return Result{}, aerr
+		} else if !ok {
 			continue
 		}
 		parent[f.ID] = seq

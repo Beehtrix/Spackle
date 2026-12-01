@@ -490,10 +490,9 @@ func (r *runner) leftoverFindings(st *agenticState, leads []seed.Lead, leadSeq m
 			}
 		}
 		decided[f.ID] = true
-		if verr := f.Validate(); verr != nil {
-			if _, err := r.led.Append(leadSeq[l.ID], ledger.TypeReject, ledger.Reject{Stage: "seed", Intent: l.ID, Reason: verr.Error()}); err != nil {
-				return err
-			}
+		if ok, err := acceptFinding(r.led, leadSeq[l.ID], &f, ledger.RejectSeed, l.ID); err != nil {
+			return err
+		} else if !ok {
 			continue
 		}
 		// An investigated finding of the same class at the same place

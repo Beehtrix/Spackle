@@ -2,9 +2,9 @@ package ledger
 
 import "testing"
 
-// The outcome, verdict and stage words are stored in ledgers and read by
-// reports, exit codes and other tools. A renamed constant must not change
-// the word.
+// The outcome, verdict, reject stage, mode and command words are stored in
+// ledgers and read by reports, exit codes, --resume and other tools. A
+// renamed constant must not change the word.
 func TestStoredWordsDoNotChange(t *testing.T) {
 	for got, want := range map[string]string{
 		OutcomeCompleted: "completed", OutcomeBudgetExhausted: "budget-exhausted",
@@ -14,6 +14,9 @@ func TestStoredWordsDoNotChange(t *testing.T) {
 		VerdictFixed: "fixed", VerdictFixUnverified: "fix-unverified", VerdictFixRejected: "fix-rejected",
 		VerdictStillReproduces: "still-reproduces", VerdictNoLongerReproduces: "no-longer-reproduces",
 		VerdictInconclusive: "inconclusive",
+		RejectEngine:        "engine", RejectSeed: "seed", RejectDAST: "dast",
+		ModeAgentic: "agentic", ModeDeterministic: "deterministic",
+		CommandScan: "scan", CommandDebug: "debug",
 	} {
 		if got != want {
 			t.Errorf("stored word %q, want %q", got, want)

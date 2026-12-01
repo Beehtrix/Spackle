@@ -166,7 +166,7 @@ func (b builder) runSummary(run Run) []kv {
 		{"Commit", b.orNone(run.Commit), true},
 		{"Mode", b.orNone(run.Mode), false},
 	}
-	if run.Mode == "agentic" || run.Provider != "" || run.Model != "" {
+	if run.Mode == ledger.ModeAgentic || run.Provider != "" || run.Model != "" {
 		out = append(out,
 			kv{"Provider", b.orNone(run.Provider), false},
 			kv{"Model", b.orNone(run.Model), false})
@@ -236,9 +236,9 @@ func (b builder) skipped(run Run) []string {
 func rejectLine(r ledger.Reject) string {
 	what := "Investigation not completed"
 	switch r.Stage {
-	case "seed", "dast":
+	case ledger.RejectSeed, ledger.RejectDAST:
 		what = "Lead dropped at validation"
-	case "engine":
+	case ledger.RejectEngine:
 		what = "Finding dropped at validation"
 	}
 	intent := strings.TrimSpace(r.Intent)
