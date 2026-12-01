@@ -127,6 +127,23 @@ func TestExternalScannerSubprocess(t *testing.T) {
 		}
 	})
 
+	// The raw report hook sees the exact argument vector and the bytes the
+	// scanner printed, also when they are not a readable report, so the
+	// scanners job can save real output for the parser tests.
+	t.Run("raw report hook", func(t *testing.T) {
+		for _, out := range []string{`["a.py"]`, "not json"} {
+			e := stubScanner(t, out, "", 1)
+			e.args = func(string, []walk.File, string) ([]string, bool, error) { return []string{"--x", "y"}, true, nil }
+			var gotArgv []string
+			var gotOut string
+			e.rawReport = func(argv []string, stdout []byte) { gotArgv, gotOut = argv, string(stdout) }
+			_, _ = e.Run(context.Background(), root, nil)
+			if strings.Join(gotArgv, " ") != "--x y" || gotOut != out {
+				t.Fatalf("hook saw argv %v and output %q, want [--x y] and %q", gotArgv, gotOut, out)
+			}
+		}
+	})
+
 	t.Run("report larger than the limit", func(t *testing.T) {
 		old := maxScannerOutput
 		maxScannerOutput = 16

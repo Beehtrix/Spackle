@@ -37,22 +37,30 @@ jobs:
       - name: Test with the race detector
         run: go test -race -shuffle=on ./...
       # One cell of the matrix also measures coverage and puts the figure in
-      # the job summary, so a package that loses its tests is visible.
+      # the job summary, so a package that loses its tests is visible. The
+      # step fails when the total falls below COVERAGE_FLOOR.
       - name: Coverage
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27'
         shell: bash
+        env:
+          # The lowest total statement coverage (percent) that passes. It is
+          # 2 points under the total this cell measured when the floor was
+          # set (91.0%). When coverage has risen, raise it to 2 points under
+          # the new total; never lower it to make a change pass.
+          COVERAGE_FLOOR: '89.0'
         run: |
           go test -short -coverprofile=coverage.out -coverpkg=./internal/... ./... > /dev/null
+          total="$(go tool cover -func=coverage.out | awk '/^total:/ { sub(/%/, "", $NF); print $NF }')"
           {
             echo "## Test coverage"
             echo
-            echo "Statement coverage of \`./internal/...\` from \`go test -short\` (container tests are not included)."
-            echo
-            echo '```'
-            go tool cover -func=coverage.out | tail -n 1
-            echo '```'
+            echo "Statement coverage of \`./internal/...\` from \`go test -short\` (container tests are not included): ${total}%. The floor is ${COVERAGE_FLOOR}%."
           } >> "$GITHUB_STEP_SUMMARY"
-          go tool cover -func=coverage.out | tail -n 1
+          echo "Total coverage ${total}%, floor ${COVERAGE_FLOOR}%."
+          if awk -v t="${total}" -v f="${COVERAGE_FLOOR}" 'BEGIN { exit !(t + 0 < f + 0) }'; then
+            echo "::error file=.github/workflows/ci.yml::Total coverage ${total}% is below the floor of ${COVERAGE_FLOOR}%. Add tests for the code this change left untested."
+            exit 1
+          fi
 
   lint:
     runs-on: ubuntu-latest

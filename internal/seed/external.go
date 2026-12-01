@@ -86,6 +86,10 @@ type external struct {
 	// states it; one that does not counts as using the network, so a new
 	// adapter is kept out of offline mode until someone decides otherwise.
 	network netUse
+	// rawReport, when set, is given the argument vector and everything the
+	// scanner printed on standard output, before it is parsed. Only tests
+	// set it: the scanners job saves real reports with it.
+	rawReport func(argv []string, stdout []byte)
 
 	mu   sync.Mutex
 	note string
@@ -365,6 +369,9 @@ func (e *external) Run(ctx context.Context, root string, files []walk.File) ([]L
 	stderr := &limitedBuffer{limit: 1 << 20}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	runErr := cmd.Run()
+	if e.rawReport != nil {
+		e.rawReport(argv, stdout.Bytes())
+	}
 
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("%s did not finish within %s or the scan was cancelled: %w; rerun, or scan a smaller target", e.name, scannerTimeout, ctx.Err())

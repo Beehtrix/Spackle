@@ -87,7 +87,7 @@ CI checks more than the three commands above, so a change that passes them can s
 - `go mod verify` and `go mod tidy -diff` must be clean. Run `make tidy` after you change imports.
 - `gofmt -s` must have nothing to change (`make fmt`), and the linters run on Linux only.
 - `go run ./tools/demoassets -check` (`make demo-check`) must pass: a change to what a scan or a report prints needs `make demo-assets`.
-- One Linux job also measures statement coverage and writes the figure to the job summary.
+- One Linux job also measures statement coverage, writes the figure to the job summary, and fails when the total falls below the floor set by `COVERAGE_FLOOR` in `.github/workflows/ci.yml`. The floor sits 2 points under the total measured when it was last set; raise it when coverage rises.
 - A separate Linux job runs the sandbox integration tests with Docker, with `SPACKLE_REQUIRE_RUNTIME=1` so that it cannot pass by skipping. Without that variable these tests skip when no runtime is present. To run them the way CI does:
 
 ```shell
@@ -98,7 +98,7 @@ SPACKLE_REQUIRE_RUNTIME=1 go test -shuffle=on -run Integration ./...
 $env:SPACKLE_REQUIRE_RUNTIME = '1'; go test -shuffle=on -run Integration ./...
 ```
 
-The adapters for the external scanners (semgrep, gitleaks, osv-scanner, trivy, hadolint) are tested against samples of each tool's output on every push. A separate workflow, `scanners`, runs once a week and on a pull request that touches the adapters: it installs pinned releases of the five scanners and runs the adapters against them with `SPACKLE_REQUIRE_SCANNERS=1`, so that a missing scanner or a failed run fails the test instead of skipping it. With the scanners on your `PATH`, the same check is `SPACKLE_REQUIRE_SCANNERS=1 go test -run TestExternalScannersInstalled ./internal/seed`.
+The adapters for the external scanners (semgrep, gitleaks, osv-scanner, trivy, hadolint) are tested against samples of each tool's output on every push. A separate workflow, `scanners`, runs once a week and on a pull request that touches the adapters: it installs pinned releases of the five scanners and runs the adapters against them with `SPACKLE_REQUIRE_SCANNERS=1`, so that a missing scanner or a failed run fails the test instead of skipping it. With the scanners on your `PATH`, the same check is `SPACKLE_REQUIRE_SCANNERS=1 go test -run TestExternalScannersInstalled ./internal/seed`. With `SPACKLE_SCANNER_OUTPUT_DIR` set to a directory, that test also saves each scanner's raw report there (`<name>.json`, with its version, target root and arguments in `<name>.txt`); the workflow uploads them as the `scanner-output` artifact.
 
 The report renderers are tested against golden files. When you change report output on purpose, update them and read the diff:
 

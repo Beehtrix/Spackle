@@ -3,6 +3,7 @@ package seed
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -525,8 +526,20 @@ func TestSemgrepPackMatchesConfig(t *testing.T) {
 // installs all five) nothing is skipped: a scanner that is missing, or whose
 // run fails, fails the test, so that job cannot pass by skipping. It also
 // asks for the results that do not depend on a downloaded rule set.
+//
+// With SPACKLE_SCANNER_OUTPUT_DIR set to a directory, each scanner's raw
+// report is saved there as <name>.json, with <name>.txt giving its version,
+// the target root and the exact arguments the adapter passed. The scanners
+// job uploads that directory, the source of the real reports the parser
+// tests read.
 func TestExternalScannersInstalled(t *testing.T) {
 	require := os.Getenv("SPACKLE_REQUIRE_SCANNERS") == "1"
+	outDir := os.Getenv("SPACKLE_SCANNER_OUTPUT_DIR")
+	if outDir != "" {
+		if err := os.MkdirAll(outDir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, s := range External() {
 		x := s.(*external)
 		t.Run(x.name, func(t *testing.T) {
@@ -549,6 +562,17 @@ func TestExternalScannersInstalled(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
+			if outDir != "" {
+				x.rawReport = func(argv []string, stdout []byte) {
+					meta := fmt.Sprintf("version: %s\nroot: %s\nargs: %s\n", x.Version(ctx), root, strings.Join(argv, " "))
+					if err := os.WriteFile(filepath.Join(outDir, x.name+".txt"), []byte(meta), 0o600); err != nil {
+						t.Error(err)
+					}
+					if err := os.WriteFile(filepath.Join(outDir, x.name+".json"), stdout, 0o600); err != nil {
+						t.Error(err)
+					}
+				}
+			}
 			leads, err := x.Run(ctx, root, files)
 			if err != nil {
 				if x.UsesNetwork() && !require {

@@ -56,7 +56,22 @@ jobs:
           semgrep --version
       # SPACKLE_REQUIRE_SCANNERS turns "skip when the scanner is missing or
       # its run failed" into a failure, so this job cannot pass by skipping.
+      # SPACKLE_SCANNER_OUTPUT_DIR makes the test save each scanner's raw
+      # report (<name>.json) with its version, target root and the exact
+      # arguments the adapter built (<name>.txt).
       - name: Run the adapters against the scanners
         run: go test -count=1 -v -run 'TestExternalScannersInstalled' ./internal/seed
         env:
           SPACKLE_REQUIRE_SCANNERS: '1'
+          SPACKLE_SCANNER_OUTPUT_DIR: ${{ runner.temp }}/scanner-output
+      # The saved reports are the source of the real scanner output the
+      # parser tests read. They are uploaded even when a scanner failed,
+      # since a failed run's output is what shows why.
+      - name: Upload the raw scanner reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scanner-output
+          path: ${{ runner.temp }}/scanner-output
+          if-no-files-found: error
+          retention-days: 30
