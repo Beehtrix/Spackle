@@ -126,11 +126,15 @@ func unpricedRefusal(cfg config.Config, m config.Model, est Estimate) string {
 		est.CapUSD, est.Model, est.Model, est.CapTokens)
 }
 
+// estimate is the estimate of a scan with the given number of leads: one
+// investigation per lead plus four, up to maxIntents.
 func estimate(cfg config.Config, prov llm.Provider, pricer llm.Pricer, leads int) Estimate {
-	n := leads + 4
-	if n > maxIntents {
-		n = maxIntents
-	}
+	return estimateN(cfg, prov, pricer, min(leads+4, maxIntents))
+}
+
+// estimateN is the estimate of n investigations, with the cost capped at
+// the dollar budget.
+func estimateN(cfg config.Config, prov llm.Provider, pricer llm.Pricer, n int) Estimate {
 	usd, known := pricer.EstimateCost(prov.Model(), prov.Local(), n*estInputPerIntent, n*estOutputPerIntent)
 	if usd > cfg.Budget.USD {
 		usd = cfg.Budget.USD

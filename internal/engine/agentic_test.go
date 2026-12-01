@@ -700,3 +700,28 @@ func TestSemgrepIgnoredNote(t *testing.T) {
 		t.Errorf("note = %q", n)
 	}
 }
+
+// estimate plans one investigation per lead plus four, up to maxIntents,
+// and debug estimates its one investigation with the same arithmetic.
+func TestEstimateN(t *testing.T) {
+	prov := llm.NewFake()
+	prov.ModelName, prov.Remote = "priced-model", true
+	pricer := llm.NewPricer(map[string]llm.Price{"priced-model": {Input: 1000, Output: 1000}})
+	cfg := config.Default()
+	cfg.Budget.USD = 1e9
+
+	one := estimateN(cfg, prov, pricer, 1)
+	if one.Investigations != 1 || !one.CostKnown || one.USD <= 0 || one.Model != "priced-model" || one.Local {
+		t.Fatalf("estimateN(1) = %+v", one)
+	}
+	if got, want := estimate(cfg, prov, pricer, 3), estimateN(cfg, prov, pricer, 7); got != want {
+		t.Fatalf("estimate(3 leads) = %+v, want %+v", got, want)
+	}
+	if got := estimate(cfg, prov, pricer, 1000); got.Investigations != maxIntents {
+		t.Fatalf("estimate(1000 leads) plans %d investigations, want %d", got.Investigations, maxIntents)
+	}
+	cfg.Budget.USD = 0.01
+	if got := estimateN(cfg, prov, pricer, 1); got.USD != 0.01 || got.CapUSD != 0.01 {
+		t.Fatalf("estimateN under a $0.01 cap = %+v, want the cap", got)
+	}
+}

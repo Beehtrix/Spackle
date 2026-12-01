@@ -185,12 +185,7 @@ func Debug(ctx context.Context, opts DebugOptions) (_ Result, err error) {
 		return Result{}, fmt.Errorf("%w: %s", ErrRefused, debugRefusal(missing, lang, strings.Join(suiteCommand(cfg.Test, m.Tests), " "), reproCmd))
 	}
 
-	pricer := llm.NewPricer(llm.PricesFromConfig(cfg.Pricing))
-	usd, known := pricer.EstimateCost(prov.Model(), prov.Local(), estInputPerIntent, estOutputPerIntent)
-	if usd > cfg.Budget.USD {
-		usd = cfg.Budget.USD
-	}
-	est := Estimate{Investigations: 1, Model: prov.Model(), USD: usd, CostKnown: known, Local: prov.Local(), CapUSD: cfg.Budget.USD, CapTokens: cfg.Budget.Tokens}
+	est := estimateN(cfg, prov, llm.NewPricer(llm.PricesFromConfig(cfg.Pricing)), 1)
 	say("%s", est.String())
 	if err := confirmEstimate(cfg, cfg.ForStage(config.StageFixer), est, opts.Confirm); err != nil {
 		return Result{}, err
