@@ -101,6 +101,10 @@ type ModelCall struct {
 type BudgetSkip struct {
 	Cap     string   `json:"cap"`     // which cap was reached
 	Skipped []string `json:"skipped"` // what was not examined
+	// Intents are the ids of the planned investigations the run did not
+	// reach, in plan order. scan --resume continues with them. Ledgers
+	// written before this field have only the skip lines.
+	Intents []string `json:"intents,omitempty"`
 }
 
 // Verdict is the data of a verdict event: a change to a finding's standing.

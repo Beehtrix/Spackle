@@ -15,8 +15,9 @@ import (
 )
 
 // notInvestigatedPrefix starts the budget skip entry of a planned
-// investigation that a run did not reach. A resumed run counts these
-// entries to find where the earlier run stopped, so the two must agree.
+// investigation that a run did not reach. A budget skip names those
+// investigations by id; for a ledger written before it did, a resumed run
+// counts these entries to find where the earlier run stopped.
 const notInvestigatedPrefix = "Not investigated: "
 
 // resumeState is what a resumed scan takes from the run it continues.
@@ -110,29 +111,57 @@ func loadResume(ctx context.Context, stateDir, id, root string, force bool) (*re
 		}
 		intents = append(intents, it)
 	}
-	// A run stops at one point in its plan, so the investigations it did
-	// not reach are the last ones.
-	left := 0
-	for _, skip := range run.Skipped {
-		for _, s := range skip.Skipped {
-			if strings.HasPrefix(s, notInvestigatedPrefix) {
-				left++
-			}
-		}
-	}
-	if left > len(intents) {
-		left = len(intents)
-	}
-	if left == 0 {
+	left, done := notReached(run, intents)
+	if len(left) == 0 {
 		return nil, fmt.Errorf("--resume: run %s (%s) has no planned investigation left to continue. Start a new scan instead", run.ID, run.Outcome)
 	}
-	st := &resumeState{runID: run.ID, intents: intents[len(intents)-left:], handled: map[string]bool{}, findings: run.Findings, since: run.Since, changed: run.Changed, diffScope: run.DiffScope}
-	for _, it := range intents[:len(intents)-left] {
+	st := &resumeState{runID: run.ID, intents: left, handled: map[string]bool{}, findings: run.Findings, since: run.Since, changed: run.Changed, diffScope: run.DiffScope}
+	for _, it := range done {
 		for _, id := range it.LeadIDs {
 			st.handled[id] = true
 		}
 	}
 	return st, nil
+}
+
+// notReached splits a run's planned intents into the ones it did not reach
+// and the ones it did, each in plan order. The budget skip names the ones
+// not reached by id. A ledger written before it did has only the skip
+// lines: a run stops at one point in its plan, so the investigations it
+// did not reach are the last ones, as many as there are such lines.
+func notReached(run report.Run, intents []agent.Intent) (left, done []agent.Intent) {
+	ids := map[string]bool{}
+	for _, skip := range run.Skipped {
+		for _, id := range skip.Intents {
+			ids[id] = true
+		}
+	}
+	if len(ids) > 0 {
+		for _, it := range intents {
+			if ids[it.ID] {
+				left = append(left, it)
+			} else {
+				done = append(done, it)
+			}
+		}
+		return left, done
+	}
+	n := min(skippedLines(run), len(intents))
+	return intents[len(intents)-n:], intents[:len(intents)-n]
+}
+
+// skippedLines counts the budget skip lines of planned investigations a
+// run did not reach.
+func skippedLines(run report.Run) int {
+	n := 0
+	for _, skip := range run.Skipped {
+		for _, s := range skip.Skipped {
+			if strings.HasPrefix(s, notInvestigatedPrefix) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // Resumable reports whether a stored run stopped on its budget with planned
@@ -142,13 +171,11 @@ func Resumable(run report.Run) bool {
 		return false
 	}
 	for _, skip := range run.Skipped {
-		for _, s := range skip.Skipped {
-			if strings.HasPrefix(s, notInvestigatedPrefix) {
-				return true
-			}
+		if len(skip.Intents) > 0 {
+			return true
 		}
 	}
-	return false
+	return skippedLines(run) > 0
 }
 
 func orNone(commit string) string {

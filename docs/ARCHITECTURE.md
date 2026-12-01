@@ -238,7 +238,7 @@ Each run writes `<state_dir>/runs/<run-id>/ledger.jsonl`. Run ids have the form 
 | `draft.reject` | A model result that was rejected, and why |
 | `verdict` | A change to a finding's standing: reviewer, prover, fixer or verify |
 | `finding.upsert` | One finding in full |
-| `budget.skip` | Which cap was reached and what was not examined |
+| `budget.skip` | Which cap was reached and what was not examined, with the ids of the planned investigations not reached, which `scan --resume` continues |
 | `note` | A plain sentence for the report |
 | `run.end` | Outcome: `completed`, `budget-exhausted`, `interrupted` or `failed`. A later run can continue a `budget-exhausted` or `interrupted` scan (`scan --resume`); its `run.start` names this run in `resumed_from` |
 

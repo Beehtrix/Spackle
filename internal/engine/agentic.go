@@ -166,6 +166,9 @@ type agenticState struct {
 	// interrupted is set when the operator cancels the run. The loop then
 	// stops, and everything found so far is still reported.
 	interrupted bool
+	// notReached holds the ids of the planned intents the run did not
+	// investigate, for the budget skip that scan --resume reads.
+	notReached []string
 }
 
 func newAgenticState() *agenticState {
@@ -281,6 +284,7 @@ func (r *runner) agentic(ctx context.Context, root string, m mapper.Map, leads [
 	notInvestigated := func(i int) {
 		for _, rest := range intents[i:] {
 			st.skipped = append(st.skipped, fmt.Sprintf(notInvestigatedPrefix+"%s (%s)", rest.Title, strings.Join(rest.Files, ", ")))
+			st.notReached = append(st.notReached, rest.ID)
 		}
 	}
 	for i, it := range intents {
@@ -342,7 +346,7 @@ func (r *runner) agentic(ctx context.Context, root string, m mapper.Map, leads [
 			// what it left undone.
 			st.skipped = []string{"Chain analysis: cut short."}
 		}
-		if _, err := r.led.Append(mapSeq, ledger.TypeBudgetSkip, ledger.BudgetSkip{Cap: st.capNote, Skipped: st.skipped}); err != nil {
+		if _, err := r.led.Append(mapSeq, ledger.TypeBudgetSkip, ledger.BudgetSkip{Cap: st.capNote, Skipped: st.skipped, Intents: st.notReached}); err != nil {
 			return nil, nil, "", err
 		}
 	}

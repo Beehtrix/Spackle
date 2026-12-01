@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/TMHSDigital/spackle/internal/finding"
 	"github.com/TMHSDigital/spackle/internal/ledger"
 	"github.com/TMHSDigital/spackle/internal/llm"
+	"github.com/TMHSDigital/spackle/internal/report"
 	"github.com/TMHSDigital/spackle/internal/seed"
 )
 
@@ -317,5 +319,126 @@ func TestResumeKeepsTheDiffScope(t *testing.T) {
 	}
 	if res.Run.DiffScope != DiffScopeLines || !containsNote(res.Run.Notes, "--diff-scope lines") {
 		t.Fatalf("the resumed run did not keep the diff scope: %q, notes = %q", res.Run.DiffScope, res.Run.Notes)
+	}
+}
+
+// rewriteSkips edits the data of every budget.skip event in a run's ledger.
+func rewriteSkips(t *testing.T, runDir string, edit func(data map[string]any)) {
+	t.Helper()
+	path := filepath.Join(runDir, ledger.FileName)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {
+		var e map[string]any
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatal(err)
+		}
+		if e["type"] == ledger.TypeBudgetSkip {
+			edit(e["data"].(map[string]any))
+			b, err := json.Marshal(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			line = string(b)
+		}
+		out = append(out, line)
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(out, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// resumeOnce resumes the latest run and returns the titles of the
+// intents the resumed run investigated.
+func resumeOnce(t *testing.T, first Options) []string {
+	t.Helper()
+	fake := script{plan: `{"intents":[]}`, investigate: goodDraft(), review: `{"verdict":"confirmed","reason":"q is interpolated on line 4"}`}.provider()
+	o := resumeOpts(first, fake)
+	o.Resume = "latest"
+	res, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := ledger.Read(res.RunDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, e := range events {
+		if e.Type != ledger.TypeIntent {
+			continue
+		}
+		var it ledger.Intent
+		if err := e.Decode(&it); err != nil {
+			t.Fatal(err)
+		}
+		titles = append(titles, it.Title)
+	}
+	return titles
+}
+
+// The budget skip names the intents a run did not reach by id, and resume
+// selects them by id, not by the wording of the skip lines.
+func TestResumeSelectsByIntentID(t *testing.T) {
+	first, res := exhaustedRun(t)
+	events, err := ledger.Read(res.RunDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantID string
+	var skip ledger.BudgetSkip
+	for _, e := range events {
+		switch e.Type {
+		case ledger.TypeIntent:
+			var it ledger.Intent
+			if err := e.Decode(&it); err != nil {
+				t.Fatal(err)
+			}
+			if it.Title == "find query" {
+				wantID = it.ID
+			}
+		case ledger.TypeBudgetSkip:
+			if err := e.Decode(&skip); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if wantID == "" || len(skip.Intents) != 1 || skip.Intents[0] != wantID {
+		t.Fatalf("budget.skip intents = %v, want [%s]", skip.Intents, wantID)
+	}
+
+	// Reword the skip lines: resume must not depend on them.
+	rewriteSkips(t, res.RunDir, func(d map[string]any) {
+		d["skipped"] = []string{"Left for later: find query"}
+	})
+	run, err := report.Load(res.RunDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !Resumable(run) {
+		t.Fatal("a run whose skip names an intent id is not resumable")
+	}
+	if got := resumeOnce(t, first); len(got) != 1 || got[0] != "find query" {
+		t.Fatalf("resumed intents = %v, want [find query]", got)
+	}
+}
+
+// A ledger written before skips named intent ids is resumed by counting
+// its "Not investigated: " lines.
+func TestResumeReadsOldLedgers(t *testing.T) {
+	first, res := exhaustedRun(t)
+	rewriteSkips(t, res.RunDir, func(d map[string]any) { delete(d, "intents") })
+	run, err := report.Load(res.RunDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Skipped) == 0 || len(run.Skipped[0].Intents) != 0 || !Resumable(run) {
+		t.Fatalf("old ledger: skipped = %+v, resumable = %v", run.Skipped, Resumable(run))
+	}
+	if got := resumeOnce(t, first); len(got) != 1 || got[0] != "find query" {
+		t.Fatalf("resumed intents = %v, want [find query]", got)
 	}
 }
