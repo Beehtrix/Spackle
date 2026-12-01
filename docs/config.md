@@ -61,6 +61,10 @@ allow_unsafe_methods = false   # true permits POST, PUT, PATCH and DELETE
 max_requests = 400
 requests_per_second = 5.0
 statement = ""                 # your note on why you are authorized; recorded in the ledger
+# [[scope.auth]]               # a header for one host, its value read from the environment
+# host = "localhost:8081"
+# header = "Authorization"
+# env = "SPACKLE_APP_TOKEN"
 
 [sandbox]
 runtime = "auto"        # auto, docker, podman or none
@@ -414,6 +418,7 @@ statement = "Staging environment owned by my team. Ticket SEC-123."
 | `max_requests` | 400 | Requests for the whole run, counting every redirect hop. When the cap is reached while a model assesses the findings, the run ends with outcome `budget-exhausted` and the report lists the findings that were not assessed |
 | `requests_per_second` | 5 | Rate limit. Values above 50 are lowered to 50 |
 | `statement` | empty | Your note on why you are authorized. Recorded in the ledger |
+| `auth` | none | Headers sent to one host, each with its value read from an environment variable. See [Authenticated scans](#authenticated-scans) |
 
 ### Matching rules
 
@@ -425,6 +430,27 @@ statement = "Staging environment owned by my team. Ticket SEC-123."
 - **Schemes.** `http` and `https` only.
 - **Redirects.** Followed by Spackle itself, at most 5 hops, each hop checked against the scope. A redirect that leaves the scope is not followed and the refusal is recorded. A 307 or 308 that would repeat a state-changing request at another URL is not followed.
 - **Userinfo.** `http://allowed@other.test/` is judged as `other.test`, and credentials in a URL are never sent.
+
+### Authenticated scans
+
+By default every request goes out without credentials, and the report says that pages and endpoints behind a login were not examined. To scan as a signed-in user, give each host that needs it an `[[auth]]` entry (`[[scope.auth]]` in `spackle.toml`) that names a header and the environment variable holding its value:
+
+```toml
+hosts = ["app.example.test", "api.example.test"]
+
+[[auth]]
+host = "app.example.test"
+header = "Authorization"
+env = "SPACKLE_APP_TOKEN"   # for example: export SPACKLE_APP_TOKEN="Bearer ..."
+```
+
+- **The value comes from the environment only.** There is no key or flag for it. The variable is read when the run starts; if it is unset or empty, or holds fewer than 8 characters, the run stops before any request is sent, and the message names the variable, never its value.
+- **One host per entry.** `host` must be one of the scope's hosts, written the same way (`localhost` and `localhost:8081` are different entries). The header is sent only on requests to that host, so a redirect to another host of the scope arrives there without it. A host may have several entries with different headers.
+- **Header names.** A header name may hold letters, digits and `-` and similar token characters. `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `Keep-Alive`, `TE`, `Trailer`, the `Proxy-` headers and `User-Agent` cannot be set.
+- **The value is hidden everywhere.** Whatever the header is called, its value is masked in the recorded request. A target that echoes it back (a debug page, an error message, a redirect) gets it replaced by `[REDACTED:operator-credential:<hash>]` in the stored exchanges, in the response text the checks and findings quote, and in everything sent to a model. That is a literal replacement of the exact value, which is why a value shorter than 8 characters is refused: a short string would hide ordinary text and is easy to miss in pieces. A value the target transforms (encodes, splits, truncates) is not recognized.
+- **No session is kept.** Spackle does not log in and does not keep cookies a response sets, so a session cookie has to be given as a `Cookie` header, and a session that expires during the run is not renewed.
+
+The report says which hosts got which header and from which variable, and names the hosts that were scanned without credentials.
 
 The same rules bind the baseline probe and the `http_request` tool a model uses. The tool has no argument that reaches the scope, the request cap or the rate limit.
 

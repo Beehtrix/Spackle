@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -113,6 +114,79 @@ type Scope struct {
 	// Statement is the operator's own note on why they are authorized,
 	// recorded in the ledger.
 	Statement string `toml:"statement"`
+	// Auth lists headers sent to one host of the scope, each with its value
+	// read from an environment variable at run time ([[scope.auth]]).
+	Auth []ScopeAuth `toml:"auth"`
+}
+
+// ScopeAuth is one [[scope.auth]] entry: requests to Host carry the header
+// Header, whose value is read from the environment variable Env when the
+// run starts. There is deliberately no field for the value itself.
+type ScopeAuth struct {
+	Host   string `toml:"host"`
+	Header string `toml:"header"`
+	Env    string `toml:"env"`
+}
+
+// envName is the form of an environment variable name.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// AuthProblems returns what is wrong with the [[scope.auth]] entries.
+// inScope reports whether an entry's host is one of the scope's hosts; the
+// scope gate passes one that compares parsed hosts, Validate one that
+// compares the text.
+func AuthProblems(auth []ScopeAuth, inScope func(host string) bool) []string {
+	var out []string
+	seen := map[[2]string]bool{}
+	for _, a := range auth {
+		if !inScope(a.Host) {
+			out = append(out, fmt.Sprintf("[[scope.auth]] host %q is not one of the [scope] hosts, written the same way: a header is only sent to a host the scope authorizes", a.Host))
+		}
+		switch {
+		case !headerToken(a.Header):
+			out = append(out, fmt.Sprintf("[[scope.auth]] header %q is not a valid header name: use letters, digits and - only, for example \"Authorization\"", a.Header))
+		case reservedHeader(a.Header):
+			out = append(out, fmt.Sprintf("[[scope.auth]] header %q cannot be set: it describes the connection or the request itself, or says who sends the traffic, and Spackle sets it", a.Header))
+		}
+		if !envName.MatchString(a.Env) || looksLikeKey(a.Env) {
+			out = append(out, fmt.Sprintf("[[scope.auth]] env for header %q must be the NAME of an environment variable, not a value. Put the value in the environment and name the variable here", a.Header))
+		}
+		key := [2]string{strings.ToLower(a.Host), strings.ToLower(a.Header)}
+		if seen[key] {
+			out = append(out, fmt.Sprintf("[[scope.auth]] sets header %q for host %q more than once: keep one entry", a.Header, a.Host))
+		}
+		seen[key] = true
+	}
+	return out
+}
+
+func headerToken(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		b := name[i]
+		switch {
+		case b >= 'a' && b <= 'z', b >= 'A' && b <= 'Z', b >= '0' && b <= '9':
+		case strings.IndexByte("!#$%&'*+-.^_`|~", b) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// reservedHeader reports the headers an operator may not set: the ones the
+// transport owns (an operator's value could aim the request at another
+// virtual host or split it) and the User-Agent, which says who sends the
+// traffic and why.
+func reservedHeader(name string) bool {
+	low := strings.ToLower(name)
+	switch low {
+	case "host", "content-length", "transfer-encoding", "connection", "upgrade", "keep-alive", "te", "trailer", "user-agent":
+		return true
+	}
+	return strings.HasPrefix(low, "proxy-")
 }
 
 // Sandbox configures the container runtime.
@@ -512,6 +586,7 @@ func (c *Config) merge(file Config) {
 		c.Scope.RequestsPerSecond = s.RequestsPerSecond
 	}
 	c.Scope.Statement = s.Statement
+	c.Scope.Auth = s.Auth
 	sb := file.Sandbox
 	if sb.Runtime != "" {
 		c.Sandbox.Runtime = sb.Runtime
@@ -766,6 +841,11 @@ func (c Config) Validate() error {
 		if strings.Contains(h, "/") || strings.Contains(h, "*") || strings.TrimSpace(h) == "" {
 			add("[scope] host %q must be a plain host or host:port, with no scheme, path or wildcard", h)
 		}
+	}
+	for _, p := range AuthProblems(c.Scope.Auth, func(host string) bool {
+		return slices.ContainsFunc(c.Scope.Hosts, func(h string) bool { return strings.EqualFold(h, host) })
+	}) {
+		add("%s", p)
 	}
 	return errors.Join(errs...)
 }

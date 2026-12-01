@@ -20,6 +20,7 @@ import (
 	"github.com/TMHSDigital/spackle/internal/ledger"
 	"github.com/TMHSDigital/spackle/internal/llm"
 	"github.com/TMHSDigital/spackle/internal/mapper"
+	"github.com/TMHSDigital/spackle/internal/redact"
 	"github.com/TMHSDigital/spackle/internal/seed"
 	"github.com/TMHSDigital/spackle/internal/target"
 	"github.com/TMHSDigital/spackle/internal/textx"
@@ -42,8 +43,55 @@ var observedClasses = map[string]bool{
 // finding gets. It is fixed: [budget] max_turns does not apply to it.
 const liveMaxTurns = 8
 
-// unauthenticatedNote is recorded in every running-target run.
+// unauthenticatedNote is recorded in every running-target run whose scope
+// configures no credential.
 const unauthenticatedNote = "Requests were sent without credentials: no login was performed and no session cookie was kept. Pages and endpoints behind a login were not examined."
+
+// authNote says what the run sent credentials with, by host, header and
+// variable name, never by value. A host of the scope without a credential
+// is named as unauthenticated.
+func authNote(s config.Scope) string {
+	if len(s.Auth) == 0 {
+		return unauthenticatedNote
+	}
+	var b strings.Builder
+	with := map[string]bool{}
+	for _, a := range s.Auth {
+		fmt.Fprintf(&b, "Requests to %s carried the %s header from $%s. ", a.Host, a.Header, a.Env)
+		with[a.Host] = true
+	}
+	var without []string
+	for _, h := range s.Hosts {
+		if !with[h] {
+			without = append(without, h)
+		}
+	}
+	if len(without) > 0 {
+		fmt.Fprintf(&b, "Requests to %s were sent without credentials, so pages and endpoints behind a login there were not examined. ", strings.Join(without, ", "))
+	}
+	b.WriteString("No login was performed and no session cookie was kept, so a session that ended during the run was not renewed.")
+	return b.String()
+}
+
+// authHeaders reads the value of every [[scope.auth]] entry from its
+// environment variable. A variable that is unset, empty or too short to be
+// scrubbed safely is an error that names the variable, never a value.
+func authHeaders(s config.Scope) ([]dast.AuthHeader, error) {
+	var out []dast.AuthHeader
+	for _, a := range s.Auth {
+		v := os.Getenv(a.Env)
+		switch {
+		case v == "":
+			return nil, fmt.Errorf("the scope sends header %s to %s from the environment variable %s, which is not set or is empty. Set it, or remove the [[scope.auth]] entry", a.Header, a.Host, a.Env)
+		case len(v) < redact.MinCredential:
+			return nil, fmt.Errorf("the value in %s, for header %s on %s, is shorter than %d characters. A value that short cannot be hidden reliably in stored evidence and prompts, so it is not sent", a.Env, a.Header, a.Host, redact.MinCredential)
+		case strings.ContainsAny(v, "\r\n\x00"):
+			return nil, fmt.Errorf("the value in %s, for header %s on %s, contains a line break or NUL, which would inject another header. Use a single-line value", a.Env, a.Header, a.Host)
+		}
+		out = append(out, dast.AuthHeader{Host: a.Host, Name: a.Header, Value: v})
+	}
+	return out, nil
+}
 
 // sourceRoutes maps dir and returns the paths of its HTTP routes, in file
 // order. An empty dir means none. The source is read from disk only; it is
@@ -88,6 +136,11 @@ func runLive(ctx context.Context, opts Options, tgt target.Target, clock func() 
 	}
 	if cfg.Offline && !llm.IsLoopbackHost(tgt.URL.Hostname()) {
 		return Result{}, fmt.Errorf("%w: %w: %s is not on this machine. Offline mode only allows a running target on localhost", ErrRefused, llm.ErrOffline, tgt.URL.Host)
+	}
+
+	auth, err := authHeaders(grant.Scope())
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 
 	routes, err := sourceRoutes(ctx, cfg, opts.RoutesFrom)
@@ -139,10 +192,10 @@ func runLive(ctx context.Context, opts Options, tgt target.Target, clock func() 
 		}
 	}
 
-	// No setting gives the scan a session or a credential, and the report
-	// has to say so: on an application that sits behind a login, what was
-	// examined is the part an anonymous visitor can reach.
-	if _, err := led.Append(startSeq, ledger.TypeNote, unauthenticatedNote); err != nil {
+	// The report says which hosts got a credential and which did not: on
+	// an application that sits behind a login, what was examined without
+	// one is the part an anonymous visitor can reach.
+	if _, err := led.Append(startSeq, ledger.TypeNote, authNote(grant.Scope())); err != nil {
 		return Result{}, err
 	}
 	if opts.RoutesFrom != "" {
@@ -161,6 +214,7 @@ func runLive(ctx context.Context, opts Options, tgt target.Target, clock func() 
 	var recordErr error
 	client, err := dast.NewClient(grant, dast.ClientOptions{
 		UserAgent: "spackle/" + version.Version + " (authorized security testing)",
+		Auth:      auth,
 		OnRecord: func(ex dast.Exchange) {
 			b, merr := json.MarshalIndent(ex, "", "  ")
 			if merr == nil {

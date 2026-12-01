@@ -500,3 +500,47 @@ func TestRuleGatesNeverHideAMatch(t *testing.T) {
 		}
 	}
 }
+
+// A credential the operator configured is hidden wherever it appears,
+// whole, even when a rule would cut it short, and a value too short to
+// scrub safely is refused.
+func TestCredentialIsHiddenEverywhere(t *testing.T) {
+	if err := Credential("short1"); err == nil {
+		t.Fatal("a 6 character credential was accepted")
+	}
+	// Plain words a rule would never flag, and a value that starts inside
+	// what the Authorization rule takes as its own.
+	plain := "opal" + "-river-lantern"
+	if err := Credential(plain); err != nil {
+		t.Fatal(err)
+	}
+	bearer := "abc" + "DEF-sess.1"
+	if err := Credential(bearer); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{
+		"the debug page echoed " + plain + " back",
+		"X-Session: " + plain,
+		"Authorization: Bearer " + bearer + "\nnext",
+		"/cb?token=" + bearer + "&x=1",
+	} {
+		out, ms := Apply(text)
+		if strings.Contains(out, plain) || strings.Contains(out, bearer) || len(ms) == 0 {
+			t.Errorf("Apply(%q) = %q", text, out)
+		}
+		for _, v := range []string{plain, bearer} {
+			if strings.Contains(text, v) && !strings.Contains(out, Marker("operator-credential", Hash(v))) {
+				t.Errorf("Apply(%q) = %q: want the operator-credential marker for the whole value", text, out)
+			}
+		}
+		if again, _ := Apply(out); again != out {
+			t.Errorf("Apply is not idempotent: %q then %q", out, again)
+		}
+	}
+	// Reporting is about secrets found in a target, not the operator's own.
+	for _, m := range Scan("echo " + plain) {
+		if m.Rule == "operator-credential" {
+			t.Errorf("Scan reported the operator's credential: %+v", m)
+		}
+	}
+}

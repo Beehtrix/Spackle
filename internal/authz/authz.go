@@ -224,7 +224,27 @@ func (g *Grant) Scope() config.Scope {
 	s := g.scope
 	s.Hosts = append([]string(nil), g.scope.Hosts...)
 	s.PathPrefixes = append([]string(nil), g.scope.PathPrefixes...)
+	s.Auth = append([]config.ScopeAuth(nil), g.scope.Auth...)
 	return s
+}
+
+// HostOf returns the scope host u is on, written as Scope().Hosts and the
+// Host of each Scope().Auth entry write it, or "" when u is on none. It
+// matches as Permits does, port included, and looks at nothing else.
+func (g *Grant) HostOf(u *url.URL) string {
+	if !g.usable() {
+		return ""
+	}
+	ep, err := endpointOf(u)
+	if err != nil {
+		return ""
+	}
+	for _, h := range g.hosts {
+		if ep.matches(h) {
+			return h.String()
+		}
+	}
+	return ""
 }
 
 // Source is "scope-file", "config" or "interactive". It is empty for a nil

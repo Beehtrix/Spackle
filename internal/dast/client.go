@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -69,8 +70,22 @@ type ClientOptions struct {
 	Sleep func(time.Duration)
 	// UserAgent defaults to "spackle (authorized security testing)".
 	UserAgent string
-	// Headers are sent on every request (operator-supplied authentication).
+	// Headers are sent on every request.
 	Headers map[string]string
+	// Auth holds the operator's credentials, each for one host of the
+	// grant. A header is sent only on requests to its host, so a redirect
+	// to another host never carries it, and its value is replaced by a
+	// marker wherever it shows up: in what is recorded, in the responses
+	// the checks read, and in every text redact.Apply cleans.
+	Auth []AuthHeader
+}
+
+// AuthHeader is one header the operator configured for one host. Host is
+// written as the grant writes its hosts (authz.Grant.HostOf).
+type AuthHeader struct {
+	Host  string
+	Name  string
+	Value string
 }
 
 // Client sends requests inside an authorized scope and records them.
@@ -80,6 +95,8 @@ type Client struct {
 	onRecord    func(Exchange)
 	sleep       func(time.Duration)
 	headers     map[string]string
+	auth        []AuthHeader
+	scrub       *strings.Replacer // nil when no credential is configured
 	maxRequests int
 	refused     int // requests not sent because the cap was reached
 	interval    time.Duration
@@ -127,6 +144,10 @@ func NewClient(g *authz.Grant, opts ClientOptions) (*Client, error) {
 	}
 	headers := map[string]string{"User-Agent": ua}
 	maps.Copy(headers, operator)
+	auth, scrub, err := operatorAuth(scope.Hosts, opts.Auth)
+	if err != nil {
+		return nil, err
+	}
 
 	hc := &http.Client{Timeout: defaultTimeout}
 	if opts.HTTP != nil {
@@ -144,9 +165,50 @@ func NewClient(g *authz.Grant, opts ClientOptions) (*Client, error) {
 		onRecord:    opts.OnRecord,
 		sleep:       opts.Sleep,
 		headers:     headers,
+		auth:        auth,
+		scrub:       scrub,
 		maxRequests: scope.MaxRequests,
 		interval:    time.Duration(float64(time.Second) / scope.RequestsPerSecond),
 	}, nil
+}
+
+// operatorAuth checks the operator's credentials and registers each value
+// with the redaction rules, so it is hidden in every text Spackle cleans
+// from now on. It returns the headers under canonical names and a replacer
+// that hides the values in raw responses.
+func operatorAuth(hosts []string, in []AuthHeader) ([]AuthHeader, *strings.Replacer, error) {
+	if len(in) == 0 {
+		return nil, nil, nil
+	}
+	out := make([]AuthHeader, 0, len(in))
+	for _, a := range in {
+		checked, err := cleanHeaders(map[string]string{a.Name: a.Value})
+		if err != nil {
+			return nil, nil, fmt.Errorf("the credential for header %s on %s is not usable: %w", show(a.Name, 60), show(a.Host, 100), err)
+		}
+		if len(checked) == 0 {
+			return nil, nil, fmt.Errorf("header %s on %s cannot carry a credential: it belongs to the transport. Use another header", show(a.Name, 60), show(a.Host, 100))
+		}
+		if !slices.Contains(hosts, a.Host) {
+			return nil, nil, fmt.Errorf("the credential for header %s is for %s, which is not a host of the authorized scope, so it would never be sent. This is a Spackle bug: report it", show(a.Name, 60), show(a.Host, 100))
+		}
+		if err := redact.Credential(a.Value); err != nil {
+			return nil, nil, fmt.Errorf("the credential for header %s on %s is refused: %w", show(a.Name, 60), show(a.Host, 100), err)
+		}
+		a.Name = http.CanonicalHeaderKey(a.Name)
+		out = append(out, a)
+	}
+	// Longest first, so a value that holds another is replaced whole.
+	values := make([]string, 0, len(out))
+	for _, a := range out {
+		values = append(values, a.Value)
+	}
+	sort.SliceStable(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
+	pairs := make([]string, 0, 2*len(values))
+	for _, v := range values {
+		pairs = append(pairs, v, redact.Marker("operator-credential", redact.Hash(v)))
+	}
+	return out, strings.NewReplacer(pairs...), nil
 }
 
 // Do sends one request. The URL and method are checked with the grant before anything is sent;
@@ -291,6 +353,17 @@ func (c *Client) send(ctx context.Context, method string, u *url.URL, extra map[
 	c.mu.Unlock()
 
 	headers := maps.Clone(c.headers)
+	// The operator's credential for this host, and for no other: the hop
+	// decides, so a redirect elsewhere arrives without it.
+	var authNames []string
+	if host := c.grant.HostOf(u); host != "" {
+		for _, a := range c.auth {
+			if a.Host == host {
+				headers[a.Name] = a.Value
+				authNames = append(authNames, a.Name)
+			}
+		}
+	}
 	maps.Copy(headers, extra)
 	h := hop{url: u, ex: Exchange{
 		Method:     method,
@@ -298,6 +371,10 @@ func (c *Client) send(ctx context.Context, method string, u *url.URL, extra map[
 		ReqHeaders: maskRequestHeaders(headers),
 		ReqBody:    storable(body, maxReqStored),
 	}}
+	for _, name := range authNames {
+		// Whatever the header is called, its value is not stored.
+		h.ex.ReqHeaders[name] = masked
+	}
 
 	var reader io.Reader
 	if len(body) > 0 {
@@ -327,12 +404,31 @@ func (c *Client) send(ctx context.Context, method string, u *url.URL, extra map[
 		// The status and headers arrived; what was read of the body is kept.
 		h.ex.Error = show("the response body was cut short: "+redacted(readErr.Error()), 300)
 	}
-	h.header = resp.Header
+	h.header, raw = c.scrubbed(resp.Header, raw)
 	h.body = raw
 	h.ex.Status = resp.StatusCode
-	h.ex.RespHeaders = maskResponseHeaders(resp.Header)
+	h.ex.RespHeaders = maskResponseHeaders(h.header)
 	h.ex.RespBody = storable(raw, maxRespStored)
 	return h, nil
+}
+
+// scrubbed returns the response headers and body with every operator
+// credential replaced by its marker. A target that echoes a request header
+// (a debug page, an error page) would otherwise hand the credential to the
+// checks, whose snippets and links end up in findings and prompts.
+func (c *Client) scrubbed(header http.Header, body []byte) (http.Header, []byte) {
+	if c.scrub == nil {
+		return header, body
+	}
+	out := make(http.Header, len(header))
+	for name, values := range header {
+		vs := make([]string, len(values))
+		for i, v := range values {
+			vs[i] = c.scrub.Replace(v)
+		}
+		out[name] = vs
+	}
+	return out, []byte(c.scrub.Replace(string(body)))
 }
 
 // pause waits for the rate limit.

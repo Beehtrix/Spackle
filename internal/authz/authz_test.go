@@ -689,3 +689,50 @@ func TestGrantAccessors(t *testing.T) {
 		t.Error("Summary must be one line")
 	}
 }
+
+// [[scope.auth]] entries come through the gate from either source, tied to
+// a host the scope parses the same way, and the grant says which scope
+// host a URL is on so a header goes only there.
+func TestGrantAuth(t *testing.T) {
+	file := writeScope(t, "hosts = [\"App.Example.test\", \"localhost:8081\"]\n[[auth]]\nhost = \"app.example.TEST:443\"\nheader = \"x-api-token\"\nenv = \"SPACKLE_APP_TOKEN\"\n")
+	// The scope entry has no port, which means the scheme default; an auth
+	// entry with an explicit port names another entry and is refused.
+	_, err := Gate(mustURL(t, "https://app.example.test/"), Options{ScopeFile: file})
+	wantRefused(t, err, "not one of the [scope] hosts")
+	file = writeScope(t, "hosts = [\"App.Example.test\", \"localhost:8081\"]\n[[auth]]\nhost = \"APP.example.test\"\nheader = \"x-api-token\"\nenv = \"SPACKLE_APP_TOKEN\"\n")
+	g, err := Gate(mustURL(t, "https://app.example.test/"), Options{ScopeFile: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []config.ScopeAuth{{Host: "app.example.test", Header: "X-Api-Token", Env: "SPACKLE_APP_TOKEN"}}
+	if got := g.Scope().Auth; len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("auth = %+v, want %+v", got, want)
+	}
+	for raw, host := range map[string]string{
+		"https://app.example.test/x":     "app.example.test",
+		"http://app.example.test/":       "app.example.test",
+		"https://app.example.test:8443/": "",
+		"http://localhost:8081/":         "localhost:8081",
+		"http://localhost/":              "",
+		"https://other.example.test/":    "",
+	} {
+		if got := g.HostOf(mustURL(t, raw)); got != host {
+			t.Errorf("HostOf(%s) = %q, want %q", raw, got, host)
+		}
+	}
+	if (&Grant{}).HostOf(mustURL(t, "http://localhost:8081/")) != "" {
+		t.Error("a zero grant named a host")
+	}
+
+	// From the config the same checks apply.
+	_, err = Gate(mustURL(t, "http://localhost:8081/"), Options{Config: config.Scope{
+		Hosts: []string{"localhost:8081"},
+		Auth:  []config.ScopeAuth{{Host: "localhost:8082", Header: "Authorization", Env: "T"}},
+	}})
+	wantRefused(t, err, "not one of the [scope] hosts")
+	_, err = Gate(mustURL(t, "http://localhost:8081/"), Options{Config: config.Scope{
+		Hosts: []string{"localhost:8081"},
+		Auth:  []config.ScopeAuth{{Host: "localhost:8081", Header: "Host", Env: "T"}},
+	}})
+	wantRefused(t, err, "cannot be set")
+}

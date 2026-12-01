@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -378,5 +380,47 @@ func TestFoundConfigCannotChooseSemgrepRulePaths(t *testing.T) {
 	cfg, _, err = Load(p)
 	if err != nil || strings.Join(cfg.Scan.Semgrep.Config, ",") != "rules" || len(cfg.Ignored) != 0 {
 		t.Fatalf("--config: config = %v, ignored = %v, err = %v", cfg.Scan.Semgrep.Config, cfg.Ignored, err)
+	}
+}
+
+// [[scope.auth]] names a header for one scope host and the variable that
+// holds its value. The value itself has no key to go in.
+func TestScopeAuth(t *testing.T) {
+	const hosts = "[scope]\nhosts = [\"App.example.test\", \"localhost:8081\"]\n"
+	cfg, _, err := Load(writeConfig(t, hosts+"[[scope.auth]]\nhost = \"app.example.test\"\nheader = \"Authorization\"\nenv = \"SPACKLE_APP_TOKEN\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ScopeAuth{{Host: "app.example.test", Header: "Authorization", Env: "SPACKLE_APP_TOKEN"}}
+	if !reflect.DeepEqual(cfg.Scope.Auth, want) {
+		t.Fatalf("auth = %+v", cfg.Scope.Auth)
+	}
+
+	entry := func(host, header, env string) string {
+		return fmt.Sprintf("[[scope.auth]]\nhost = %q\nheader = %q\nenv = %q\n", host, header, env)
+	}
+	cases := map[string]string{
+		hosts + entry("other.example.test", "Authorization", "T_A"):                                       "not one of the [scope] hosts",
+		hosts + entry("localhost", "Authorization", "T_A"):                                                "not one of the [scope] hosts",
+		entry("app.example.test", "Authorization", "T_A"):                                                 "not one of the [scope] hosts",
+		hosts + entry("app.example.test", "X Token", "T_A"):                                               "not a valid header name",
+		hosts + entry("app.example.test", "", "T_A"):                                                      "not a valid header name",
+		hosts + entry("app.example.test", "Host", "T_A"):                                                  "cannot be set",
+		hosts + entry("app.example.test", "content-length", "T_A"):                                        "cannot be set",
+		hosts + entry("app.example.test", "Proxy-Authorization", "T_A"):                                   "cannot be set",
+		hosts + entry("app.example.test", "User-Agent", "T_A"):                                            "cannot be set",
+		hosts + entry("app.example.test", "Authorization", ""):                                            "NAME of an environment variable",
+		hosts + entry("app.example.test", "Authorization", "Bearer abc"):                                  "NAME of an environment variable",
+		hosts + entry("app.example.test", "X-Token", "T_A") + entry("APP.example.test", "x-token", "T_B"): "more than once",
+	}
+	for body, want := range cases {
+		_, _, err := Load(writeConfig(t, body))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("config %q: want error containing %q, got %v", body, want, err)
+		}
+	}
+	// A value in the file is an unknown key, never a credential.
+	if _, _, err := Load(writeConfig(t, hosts+"[[scope.auth]]\nhost = \"app.example.test\"\nheader = \"Authorization\"\nvalue = \"Bearer abcdefgh\"\n")); err == nil || !strings.Contains(err.Error(), "scope.auth.value") {
+		t.Fatalf("a value in the config file: got %v", err)
 	}
 }

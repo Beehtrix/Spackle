@@ -8,10 +8,12 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"math"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -298,6 +300,15 @@ func scan(text string, redaction bool, file string) []Match {
 		return lowered
 	}
 	var cands []candidate
+	if redaction {
+		// An operator's credential is taken whole before any rule looks at
+		// the text, so no rule match can cut it and leave a piece readable.
+		creds := credentialMatches(text, markers)
+		for _, c := range creds {
+			cands = append(cands, c)
+			markers = append(markers, []int{c.Start, c.End})
+		}
+	}
 	for prio, r := range rules {
 		if r.redactOnly && !redaction {
 			continue
@@ -542,6 +553,62 @@ func rememberedMatches(file, text string, markers [][]int, prio int) []candidate
 			start, end := from+i, from+i+len(value)
 			if !overlapsAny(markers, start, end) {
 				out = append(out, candidate{Match: Match{Rule: "config-secret", Start: start, End: end, Hash: Hash(value)}, prio: prio})
+			}
+			from = end
+		}
+	}
+	return out
+}
+
+// MinCredential is the shortest credential Credential accepts. A shorter
+// value is too likely to occur in ordinary text, where replacing it would
+// hide what a page says, and too easy to miss in pieces.
+const MinCredential = 8
+
+// credentials holds the values the operator configured for Spackle to send
+// (a header for a running target). Unlike remembered values they come from
+// the operator, not from a scanned file, so every one is hidden everywhere.
+var credentials struct {
+	sync.RWMutex
+	values []string // longest first, so a value that holds another wins
+}
+
+// Credential registers value, a credential the operator gave Spackle to
+// send, so that Apply, ApplyIn, Mask, KeepLines and Matches replace it
+// wherever it appears, whole, under the rule "operator-credential", for
+// the rest of the process. Scan does not report it. A value shorter than
+// MinCredential is refused.
+func Credential(value string) error {
+	if len(value) < MinCredential {
+		return fmt.Errorf("a credential of %d characters is too short to be hidden reliably in stored evidence; use one of at least %d", len(value), MinCredential)
+	}
+	credentials.Lock()
+	defer credentials.Unlock()
+	if slices.Contains(credentials.values, value) {
+		return nil
+	}
+	credentials.values = append(credentials.values, value)
+	sort.SliceStable(credentials.values, func(i, j int) bool { return len(credentials.values[i]) > len(credentials.values[j]) })
+	return nil
+}
+
+// credentialMatches finds every occurrence in text of a registered
+// credential that no marker covers. They rank before every rule.
+func credentialMatches(text string, markers [][]int) []candidate {
+	credentials.RLock()
+	defer credentials.RUnlock()
+	var out []candidate
+	var taken [][]int
+	for _, value := range credentials.values {
+		for from := 0; ; {
+			i := strings.Index(text[from:], value)
+			if i < 0 {
+				break
+			}
+			start, end := from+i, from+i+len(value)
+			if !overlapsAny(markers, start, end) && !overlapsAny(taken, start, end) {
+				out = append(out, candidate{Match: Match{Rule: "operator-credential", Start: start, End: end, Hash: Hash(value)}, prio: -1})
+				taken = append(taken, []int{start, end})
 			}
 			from = end
 		}
